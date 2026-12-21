@@ -146,8 +146,39 @@
     display:inline-flex; align-items:center; gap:5px; font-size:10px; color:var(--accent);
     padding:3px 7px; border-radius:999px; background:#17352d; border:1px solid var(--accent);
   }
+  /* 画面下側のビュー操作パネル（フィット・拡大・縮小） */
+  #viewBar{
+    position:fixed; bottom:14px; left:50%; transform:translateX(-50%); z-index:18;
+    display:flex; align-items:center; gap:6px; padding:6px 8px; border-radius:12px;
+    background:var(--panel); border:1px solid var(--line);
+    backdrop-filter:blur(10px); box-shadow:0 10px 30px rgba(0,0,0,.45);
+    max-width:calc(100vw - 24px);
+  }
+  #viewBar button{
+    flex:0 0 auto; padding:6px 11px; font-size:12px; border-radius:8px;
+    min-width:36px; white-space:nowrap;
+  }
+  #viewBar button#zoomResetBtn{
+    font-variant-numeric:tabular-nums; color:var(--dim); min-width:54px; padding:6px 8px;
+  }
+  #viewBar button#fitViewBtn{
+    color:var(--accent); border-color:rgba(94,224,197,.45);
+  }
+  #viewBar .barSep{
+    width:1px; height:20px; background:var(--line); flex:0 0 1px; margin:0 1px;
+  }
+  #viewBar button#modeToggleBtn{
+    font-weight:600;
+  }
   @media (max-width:760px){
-    #ui, #studioPanel{width:calc(100vw - 28px);}
+    #ui, #studioPanel{
+      width:calc(100vw - 28px);
+      max-height:calc(100vh - 86px);
+    }
+    /* スマホでの入力時自動ズームを防止 */
+    input[type=number], input[type=text], select, .textInput{
+      font-size:16px;
+    }
   }
 </style>
 </head>
@@ -340,6 +371,15 @@
   </div>
 </div>
 
+<div id="viewBar" aria-label="表示サイズ・操作モード">
+  <button type="button" id="modeToggleBtn" title="振り子操作と画面操作（パン・ズーム）を切替">振り子操作</button>
+  <span class="barSep" aria-hidden="true"></span>
+  <button type="button" id="zoomOutBtn" title="縮小">−</button>
+  <button type="button" id="zoomResetBtn" title="100%に戻す">100%</button>
+  <button type="button" id="zoomInBtn" title="拡大">＋</button>
+  <button type="button" id="fitViewBtn" title="振り子の最大移動範囲を画面に収める">フィット</button>
+</div>
+
 <script>
 (() => {
   const canvas = document.getElementById('sim');
@@ -349,7 +389,54 @@
 
   let W = 0, H = 0, DPR = 1;
   let bgDirty = true;
+  const view = { scale: 1, panX: 0, panY: 0 };
   function markBgDirty(){ bgDirty = true; }
+  function screenToWorld(sx, sy){
+    return {
+      x: W * 0.5 + (sx - W * 0.5 - view.panX) / view.scale,
+      y: H * 0.5 + (sy - H * 0.5 - view.panY) / view.scale
+    };
+  }
+  function updateViewUI(){
+    const btn = document.getElementById('zoomResetBtn');
+    if (btn) btn.textContent = Math.round(view.scale * 100) + '%';
+  }
+  function setViewScale(nextScale, anchorSx, anchorSy){
+    const oldScale = view.scale;
+    const clamped = Math.max(0.2, Math.min(3.0, nextScale));
+    if (anchorSx !== undefined && anchorSy !== undefined){
+      const wx = W * 0.5 + (anchorSx - W * 0.5 - view.panX) / oldScale;
+      const wy = H * 0.5 + (anchorSy - H * 0.5 - view.panY) / oldScale;
+      view.scale = clamped;
+      view.panX = anchorSx - W * 0.5 - (wx - W * 0.5) * clamped;
+      view.panY = anchorSy - H * 0.5 - (wy - H * 0.5) * clamped;
+    } else {
+      view.scale = clamped;
+    }
+    updateViewUI();
+  }
+  function resetView(){
+    view.scale = 1;
+    view.panX = 0;
+    view.panY = 0;
+    updateViewUI();
+    window.scrollTo(0, 0);
+  }
+  function fitPendulumToView(){
+    const r2 = 10 + state.m2 * 4;
+    const maxReach = state.L1 + state.L2 + r2 + 24;
+    const availW = Math.max(120, W - 24);
+    const availH = Math.max(120, H - 96);
+    const s = Math.max(0.2, Math.min(3.0, Math.min(availW / (maxReach * 2), availH / (maxReach * 2))));
+    view.scale = s;
+    const p = pivot();
+    // 下部バー分の余白を考慮して支点が有効領域の中央に来るように調整
+    const targetY = (H - 44) * 0.5;
+    view.panX = -(p.x - W * 0.5) * s;
+    view.panY = (targetY - H * 0.5) - (p.y - H * 0.5) * s;
+    updateViewUI();
+    window.scrollTo(0, 0);
+  }
   function resize(){
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth; H = window.innerHeight;
@@ -945,21 +1032,57 @@
     state.t += dt;
   }
 
-  // ---- 入力（ドラッグ/投げ出し・支点移動） ----
+  // ---- 入力（ドラッグ/投げ出し・支点移動・画面操作パン/ズーム） ----
+  let interactionMode = 'pendulum'; // 'pendulum' | 'view'
   let dragging = false;
   let draggingPivot = false;
   let hoveringPivot = false;
   let dragHistory = []; // {x,y,t}
+  const viewPointers = new Map(); // pointerId -> {x, y} (screen coords)
+  let prevPinch = null; // { dist, midX, midY }
+
+  function updateInteractionModeUI(){
+    const isView = interactionMode === 'view';
+    const btn = $('modeToggleBtn');
+    btn.textContent = isView ? '画面操作' : '振り子操作';
+    btn.classList.toggle('active', isView);
+    canvas.style.cursor = isView ? 'grab' : 'crosshair';
+  }
+  function setInteractionMode(mode){
+    interactionMode = mode;
+    dragging = false;
+    draggingPivot = false;
+    hoveringPivot = false;
+    dragHistory = [];
+    viewPointers.clear();
+    prevPinch = null;
+    updateInteractionModeUI();
+  }
+
+  function screenPointerPos(e){
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function currentPinchMetrics(){
+    const pts = Array.from(viewPointers.values());
+    if (pts.length < 2) return null;
+    const dx = pts[1].x - pts[0].x, dy = pts[1].y - pts[0].y;
+    return {
+      dist: Math.max(1, Math.hypot(dx, dy)),
+      midX: (pts[0].x + pts[1].x) * 0.5,
+      midY: (pts[0].y + pts[1].y) * 0.5
+    };
+  }
 
   function isNearPivot(pos){
     if (!state.showPendulum) return false;
     const p = pivot();
-    return Math.hypot(pos.x - p.x, pos.y - p.y) <= 18;
+    return Math.hypot(pos.x - p.x, pos.y - p.y) <= (18 / view.scale);
   }
 
   function pointerPos(e){
     const r = canvas.getBoundingClientRect();
-    return {x: e.clientX - r.left, y: e.clientY - r.top};
+    return screenToWorld(e.clientX - r.left, e.clientY - r.top);
   }
   function pushHist(pos, now){
     dragHistory.push({x: pos.x, y: pos.y, t: now});
@@ -1039,6 +1162,14 @@
   let prevDragVel = {vx: 0, vy: 0};
 
   canvas.addEventListener('pointerdown', e => {
+    if (interactionMode === 'view'){
+      const sp = screenPointerPos(e);
+      viewPointers.set(e.pointerId, sp);
+      canvas.style.cursor = 'grabbing';
+      canvas.setPointerCapture(e.pointerId);
+      prevPinch = currentPinchMetrics();
+      return;
+    }
     if (playback.active) return;
     const pos = pointerPos(e);
     if (isNearPivot(pos)){
@@ -1072,6 +1203,30 @@
   });
 
   canvas.addEventListener('pointermove', e => {
+    if (interactionMode === 'view'){
+      if (!viewPointers.has(e.pointerId)) return;
+      const prev = viewPointers.get(e.pointerId);
+      const sp = screenPointerPos(e);
+      viewPointers.set(e.pointerId, sp);
+      if (viewPointers.size === 1){
+        view.panX += sp.x - prev.x;
+        view.panY += sp.y - prev.y;
+      } else if (viewPointers.size >= 2){
+        const cur = currentPinchMetrics();
+        if (prevPinch && cur){
+          const oldScale = view.scale;
+          const nextScale = Math.max(0.2, Math.min(3.0, oldScale * (cur.dist / prevPinch.dist)));
+          const wx = W * 0.5 + (prevPinch.midX - W * 0.5 - view.panX) / oldScale;
+          const wy = H * 0.5 + (prevPinch.midY - H * 0.5 - view.panY) / oldScale;
+          view.scale = nextScale;
+          view.panX = cur.midX - W * 0.5 - (wx - W * 0.5) * nextScale;
+          view.panY = cur.midY - H * 0.5 - (wy - H * 0.5) * nextScale;
+          updateViewUI();
+        }
+        prevPinch = cur;
+      }
+      return;
+    }
     const pos = pointerPos(e);
     if (draggingPivot){
       setPivotPercent((pos.x / W) * 100, (pos.y / H) * 100);
@@ -1094,6 +1249,12 @@
   });
 
   canvas.addEventListener('pointerup', e => {
+    if (interactionMode === 'view'){
+      viewPointers.delete(e.pointerId);
+      prevPinch = currentPinchMetrics();
+      if (viewPointers.size === 0) canvas.style.cursor = 'grab';
+      return;
+    }
     if (draggingPivot){
       draggingPivot = false;
       const pos = pointerPos(e);
@@ -1112,13 +1273,26 @@
     applyAccelerationKick(now, prevDragVel);
     dragHistory = [];
   });
-  canvas.addEventListener('pointercancel', () => {
+  canvas.addEventListener('pointercancel', e => {
+    if (interactionMode === 'view'){
+      viewPointers.delete(e.pointerId);
+      prevPinch = currentPinchMetrics();
+      if (viewPointers.size === 0) canvas.style.cursor = 'grab';
+      return;
+    }
     dragging = false;
     draggingPivot = false;
     hoveringPivot = false;
     canvas.style.cursor = 'crosshair';
     dragHistory = [];
   });
+  canvas.addEventListener('wheel', e => {
+    if (interactionMode !== 'view') return;
+    e.preventDefault();
+    const sp = screenPointerPos(e);
+    const factor = e.deltaY < 0 ? 1.12 : (1 / 1.12);
+    setViewScale(view.scale * factor, sp.x, sp.y);
+  }, { passive: false });
 
   // ---- 軌跡 ----
   const TRAIL_DIST = 8;
@@ -1662,10 +1836,14 @@
   function drawGrid(){
     if (!state.showGrid) return;
     ctx.strokeStyle = 'rgba(120,160,200,0.05)';
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 / view.scale;
     const g = 48;
-    for (let x = 0; x < W; x += g){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
-    for (let y = 0; y < H; y += g){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+    const tl = screenToWorld(0, 0);
+    const br = screenToWorld(W, H);
+    const startX = Math.floor(tl.x / g) * g;
+    const startY = Math.floor(tl.y / g) * g;
+    for (let x = startX; x <= br.x; x += g){ ctx.beginPath(); ctx.moveTo(x, tl.y); ctx.lineTo(x, br.y); ctx.stroke(); }
+    for (let y = startY; y <= br.y; y += g){ ctx.beginPath(); ctx.moveTo(tl.x, y); ctx.lineTo(br.x, y); ctx.stroke(); }
   }
 
   function draw(){
@@ -1675,6 +1853,12 @@
       bgDirty = false;
     }
     ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+    ctx.save();
+    ctx.translate(W * 0.5 + view.panX, H * 0.5 + view.panY);
+    ctx.scale(view.scale, view.scale);
+    ctx.translate(-W * 0.5, -H * 0.5);
+
     drawGrid();
     const {p,x1,y1,x2,y2} = bobs();
     const t = state.t;
@@ -1708,8 +1892,11 @@
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(x1,y1,r1,0,Math.PI*2); ctx.stroke();
       ctx.beginPath(); ctx.arc(x2,y2,r2,0,Math.PI*2); ctx.stroke();
+    }
+    ctx.restore();
 
-      // 重力方向インジケーター（画面右上）
+    if (state.showPendulum){
+      // 重力方向インジケーター（画面右上・ズーム非依存）
       drawGravityIndicator();
     }
   }
@@ -1818,8 +2005,21 @@
   $('uiToggle').addEventListener('click', () => setMainPanelVisible(true));
   $('studioHideBtn').addEventListener('click', () => setStudioPanelVisible(false));
   $('studioToggle').addEventListener('click', () => setStudioPanelVisible(true));
+  // 下部ビュー操作パネル（操作モード切替・拡大・縮小・等倍・フィット）
+  $('modeToggleBtn').addEventListener('click', () => {
+    setInteractionMode(interactionMode === 'pendulum' ? 'view' : 'pendulum');
+  });
+  $('zoomOutBtn').addEventListener('click', () => setViewScale(view.scale / 1.18));
+  $('zoomInBtn').addEventListener('click', () => setViewScale(view.scale * 1.18));
+  $('zoomResetBtn').addEventListener('click', resetView);
+  $('fitViewBtn').addEventListener('click', fitPendulumToView);
+  updateInteractionModeUI();
+
   if (isNarrowScreen()){
     setStudioPanelVisible(false);
+    fitPendulumToView();
+  } else {
+    updateViewUI();
   }
   function switchStudioTab(tab){
     const isTrails = tab === 'trails';
