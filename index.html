@@ -1,0 +1,2353 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2D 振り子ネットワーク (Double Pendulum)</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:rgba(15,20,28,.82); --line:rgba(120,160,200,.18);
+    --txt:#dbe6f2; --dim:#8fa3b8; --accent:#5ee0c5; --accent2:#ffd166;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%; overflow:hidden; background:var(--bg); font-family:"Segoe UI", "Hiragino Sans", Meiryo, sans-serif; color:var(--txt);}
+  canvas#sim{position:fixed; inset:0; display:block; cursor:crosshair; touch-action:none;}
+  #ui{
+    position:fixed; top:14px; left:14px; width:340px; max-height:calc(100vh - 28px);
+    overflow:auto; padding:14px 14px 16px; border-radius:14px;
+    background:var(--panel); border:1px solid var(--line);
+    backdrop-filter:blur(10px); box-shadow:0 12px 40px rgba(0,0,0,.45);
+  }
+  #ui h1{font-size:15px; letter-spacing:.06em; color:var(--accent); margin-bottom:8px;}
+  .row{display:flex; align-items:center; gap:6px; margin:6px 0;}
+  .row label{font-size:11px; color:var(--dim); width:78px; flex-shrink:0;}
+  input[type=range]{flex:1; accent-color:var(--accent); height:18px; min-width:0;}
+  input[type=number]{
+    width:58px; background:#0d131b; color:var(--txt); border:1px solid var(--line);
+    border-radius:6px; padding:4px 5px; font-size:11px; font-variant-numeric:tabular-nums;
+  }
+  input[type=number]:focus{outline:none; border-color:var(--accent);}
+  select{
+    flex:1; background:#0d131b; color:var(--txt); border:1px solid var(--line);
+    border-radius:6px; padding:5px 6px; font-size:11px; cursor:pointer;
+  }
+  select:focus{outline:none; border-color:var(--accent);}
+  .btnrow{display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;}
+  button{
+    flex:1 1 auto; padding:7px 8px; font-size:11px; border-radius:8px; cursor:pointer;
+    background:#1a2330; color:var(--txt); border:1px solid var(--line); transition:.15s;
+  }
+  button:hover{background:#243246; border-color:var(--accent);}
+  button.active{background:#17352d; border-color:var(--accent); color:var(--accent);}
+  #stats{display:flex; gap:10px; align-items:center; margin:8px 0 4px;}
+  #time{font-size:12px; font-variant-numeric:tabular-nums; color:var(--accent2);}
+  #energy{font-size:12px; font-variant-numeric:tabular-nums; color:var(--txt);}
+  canvas#graph{width:100%; height:44px; border-radius:6px; background:#0d131b; border:1px solid var(--line);}
+  .hint{font-size:10px; color:var(--dim); margin-top:8px; line-height:1.5;}
+  .bgSection{border-top:1px solid var(--line); padding-top:8px; margin-top:10px;}
+  .bgSection h2{font-size:11px; color:var(--accent); letter-spacing:.05em; margin-bottom:6px;}
+  .chip{display:flex; align-items:center; gap:7px; padding:4px 7px; background:#0d131b; border-radius:7px; border:1px solid var(--line); font-size:10px; color:var(--txt); margin:2px 0 6px;}
+  .chip .swatch{flex:0 0 20px; width:20px; height:20px; border-radius:5px; border:1px solid rgba(255,255,255,0.25);}
+  .chip .hex{font-variant-numeric:tabular-nums; color:var(--dim);}
+  .suggestRow{margin:4px 0 8px; padding:6px 7px; background:#101a24; border:1px solid var(--line); border-radius:7px;}
+  .suggestLabel{font-size:10px; color:var(--dim); margin-bottom:5px; line-height:1.4;}
+  .suggestSwatches{display:flex; gap:6px; flex-wrap:wrap;}
+  .suggestSwatches button{width:34px; height:24px; border-radius:6px; border:1px solid rgba(255,255,255,0.25); cursor:pointer; padding:0; transition:.15s;}
+  .suggestSwatches button:hover{transform:scale(1.1); border-color:var(--accent);}
+  .suggestSwatches button.active{box-shadow:0 0 0 2px var(--accent);}
+  .chip .swatch{width:16px; height:16px; border-radius:5px; border:1px solid rgba(255,255,255,.28); flex-shrink:0;}
+  .chip .hex{font-variant-numeric:tabular-nums;}
+  select#bgPreset, select#bgAxis{flex:1; min-width:0; background:#0d131b; color:var(--txt); border:1px solid var(--line); border-radius:7px; padding:7px 6px; font-size:11px; cursor:pointer;}
+  select#bgPreset:focus, select#bgAxis:focus{outline:none; border-color:var(--accent);}
+  .hide{display:none !important;}
+  .noiseRow{display:flex; align-items:center; gap:6px; margin:6px 0;}
+  .noiseRow input[type=range]{flex:1;}
+  .miniBtn{padding:5px 6px; font-size:10px; white-space:nowrap; flex:0 0 auto;}
+  .gravCtrl{display:flex; align-items:center; gap:8px; margin:4px 0 8px 84px;}
+  .gravDial{
+    position:relative; width:40px; height:40px; border-radius:50%; flex:0 0 40px;
+    background:#0d131b; border:1px solid var(--line); cursor:grab; touch-action:none;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .gravDial:active{cursor:grabbing; border-color:var(--accent);}
+  .gravDial::after{
+    content:''; position:absolute; width:4px; height:4px; border-radius:50%;
+    background:var(--accent2);
+  }
+  .gravArrow{
+    position:absolute; width:2px; height:16px; background:var(--accent);
+    top:50%; left:50%; transform-origin:50% 0%; border-radius:2px; pointer-events:none;
+  }
+  .gravArrow::after{
+    content:''; position:absolute; bottom:-2px; left:50%; transform:translateX(-50%);
+    border-left:4px solid transparent; border-right:4px solid transparent;
+    border-top:6px solid var(--accent);
+  }
+  .gravBtns{display:flex; gap:4px; flex:1;}
+  .gravBtns button{padding:4px 0; font-size:11px; flex:1 1 0; min-width:0;}
+  .pivotCtrl{display:flex; justify-content:flex-end; margin:-2px 0 6px;}
+  /* 右側スタジオパネル（軌跡管理・作品・再生） */
+  #studioToggle{
+    position:fixed; top:14px; right:14px; z-index:20;
+    padding:7px 11px; font-size:11px; border-radius:10px;
+    background:var(--panel); border:1px solid var(--line); color:var(--accent);
+    backdrop-filter:blur(10px); box-shadow:0 8px 24px rgba(0,0,0,.35);
+    width:auto; flex:none;
+  }
+  #studioPanel{
+    position:fixed; top:14px; right:14px; width:340px; max-height:calc(100vh - 28px);
+    overflow:auto; padding:12px 14px 16px; border-radius:14px; z-index:15;
+    background:var(--panel); border:1px solid var(--line);
+    backdrop-filter:blur(10px); box-shadow:0 12px 40px rgba(0,0,0,.45);
+  }
+  .studioHeader{display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;}
+  .studioTabs{display:flex; gap:4px; flex:1;}
+  .studioTabs button{padding:6px 8px; font-size:11px; border-radius:8px;}
+  .studioClose{flex:0 0 auto; padding:5px 8px; font-size:11px;}
+  .studioSectionTitle{font-size:11px; color:var(--accent); letter-spacing:.05em; margin:10px 0 6px; padding-top:8px; border-top:1px solid var(--line);}
+  .trailList, .workList{
+    display:flex; flex-direction:column; gap:5px; max-height:210px; overflow:auto;
+    padding-right:2px; margin:6px 0;
+  }
+  .trailItem, .workItem{
+    display:flex; align-items:center; gap:6px; padding:6px 7px; border-radius:8px;
+    background:#0d131b; border:1px solid var(--line); cursor:pointer; transition:.15s;
+  }
+  .trailItem:hover, .workItem:hover{border-color:rgba(94,224,197,.45);}
+  .trailItem.selected{border-color:var(--accent); background:#13242b;}
+  .trailItem.dimmed{opacity:0.5;}
+  .trailSwatch{width:12px; height:12px; border-radius:50%; flex:0 0 12px; border:1px solid rgba(255,255,255,.3);}
+  .trailMeta, .workMeta{flex:1; min-width:0;}
+  .trailName, .workName{font-size:11px; color:var(--txt); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .trailSub, .workSub{font-size:9px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .itemBtns{display:flex; gap:3px; flex-shrink:0;}
+  .itemBtns button{padding:3px 6px; font-size:10px; border-radius:6px; flex:none;}
+  .itemBtns button.danger:hover{border-color:#ff6b6b; color:#ff8787;}
+  .editorBox{
+    margin-top:8px; padding:8px 9px; border-radius:10px;
+    background:rgba(10,15,22,.72); border:1px solid var(--line);
+  }
+  .editorBox h3{font-size:11px; color:var(--accent2); margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;}
+  .textInput{
+    flex:1; min-width:0; background:#0d131b; color:var(--txt); border:1px solid var(--line);
+    border-radius:6px; padding:5px 7px; font-size:11px;
+  }
+  .textInput:focus{outline:none; border-color:var(--accent);}
+  .emptyMsg{font-size:11px; color:var(--dim); text-align:center; padding:12px 6px; background:#0d131b; border-radius:8px; border:1px dashed var(--line);}
+  .playbackBadge{
+    display:inline-flex; align-items:center; gap:5px; font-size:10px; color:var(--accent);
+    padding:3px 7px; border-radius:999px; background:#17352d; border:1px solid var(--accent);
+  }
+  @media (max-width:760px){
+    #ui, #studioPanel{width:calc(100vw - 28px);}
+  }
+</style>
+</head>
+<body>
+<canvas id="sim"></canvas>
+
+<div id="ui">
+  <h1>2D 振り子ネットワーク</h1>
+
+  <div id="stats">
+    <span id="time">t = 0.00 s</span>
+    <span id="energy">E = 0.00</span>
+  </div>
+  <canvas id="graph" width="312" height="44"></canvas>
+
+  <div class="row"><label>第1ボール色</label><select id="color1"></select></div>
+  <div class="row"><label>第2ボール色</label><select id="color2"></select></div>
+  <div class="row"><label>重力加速度</label><input id="gravity" type="range" min="0" max="1500" step="10" value="600"><input id="gravityNum" type="number" min="0" max="1500" step="10" value="600"></div>
+  <div class="row"><label>重力方向 (°)</label><input id="gravityAngle" type="range" min="0" max="360" step="1" value="0"><input id="gravityAngleNum" type="number" min="0" max="360" step="1" value="0"></div>
+  <div class="gravCtrl">
+    <div id="gravDial" class="gravDial" title="ドラッグで重力方向を変更">
+      <div id="gravArrow" class="gravArrow"></div>
+    </div>
+    <div class="gravBtns">
+      <button type="button" class="gravDirBtn active" data-angle="0" title="下 (0°)">↓</button>
+      <button type="button" class="gravDirBtn" data-angle="90" title="右 (90°)">→</button>
+      <button type="button" class="gravDirBtn" data-angle="180" title="上 (180°)">↑</button>
+      <button type="button" class="gravDirBtn" data-angle="270" title="左 (270°)">←</button>
+    </div>
+  </div>
+  <div class="row"><label>中心位置 X (%)</label><input id="pivotX" type="range" min="0" max="100" step="0.1" value="50"><input id="pivotXNum" type="number" min="0" max="100" step="0.1" value="50"></div>
+  <div class="row"><label>中心位置 Y (%)</label><input id="pivotY" type="range" min="0" max="100" step="0.1" value="50"><input id="pivotYNum" type="number" min="0" max="100" step="0.1" value="50"></div>
+  <div class="pivotCtrl"><button type="button" id="pivotCenterBtn" class="miniBtn">中心を中央に戻す</button></div>
+  <div class="row"><label>減衰（抵抗）</label><input id="damping" type="range" min="0" max="2" step="0.05" value="0.3"><input id="dampingNum" type="number" min="0" max="2" step="0.05" value="0.3"></div>
+  <div class="row"><label>振り子長 L1</label><input id="len1" type="range" min="50" max="220" step="1" value="220"><input id="len1Num" type="number" min="50" max="220" step="1" value="220"></div>
+  <div class="row"><label>振り子長 L2</label><input id="len2" type="range" min="50" max="220" step="1" value="220"><input id="len2Num" type="number" min="50" max="220" step="1" value="220"></div>
+  <div class="row"><label>質量 m1</label><input id="mass1" type="range" min="0.2" max="4" step="0.1" value="2.2"><input id="mass1Num" type="number" min="0.2" max="4" step="0.1" value="2.2"></div>
+  <div class="row"><label>質量 m2</label><input id="mass2" type="range" min="0.2" max="4" step="0.1" value="2.2"><input id="mass2Num" type="number" min="0.2" max="4" step="0.1" value="2.2"></div>
+  <div class="row"><label>軌跡減衰時間</label><input id="trailFade" type="range" min="0.2" max="30" step="0.5" value="15"><input id="trailFadeNum" type="number" min="0.2" max="30" step="0.5" value="15"></div>
+  <div class="row"><label>軌跡線幅</label><input id="trailWidth" type="range" min="1" max="10" step="0.5" value="3"><input id="trailWidthNum" type="number" min="1" max="10" step="0.5" value="3"></div>
+  <div class="row"><label>軌跡点径</label><input id="trailDot" type="range" min="2" max="16" step="1" value="6"><input id="trailDotNum" type="number" min="2" max="16" step="1" value="6"></div>
+
+  <div class="btnrow">
+    <button id="pauseBtn">一時停止</button>
+    <button id="resetBtn">リセット</button>
+    <button id="trailBtn" class="active">軌跡 ON</button>
+    <button id="trailDecayBtn" class="active">減衰 ON</button>
+  </div>
+  <div class="btnrow">
+    <button id="pendulumBtn" class="active">振り子 ON</button>
+    <button id="gridBtn" class="active">格子 ON</button>
+  </div>
+
+  <div class="bgSection">
+    <h2>背景（レイヤー）</h2>
+    <div class="row"><label>プリセット</label><select id="bgPreset"></select></div>
+    <div class="chip" id="bgRec"><span class="swatch" id="bgRecSwatch"></span><span id="bgRecLabel">推奨線画色</span><span class="hex" id="bgRecHex"></span></div>
+    <div class="suggestRow" id="bgSuggest" style="display:none;">
+      <div class="suggestLabel">明るい背景のときの第2ボール色（推奨）</div>
+      <div class="suggestSwatches" id="bgSuggestSwatches"></div>
+    </div>
+
+    <div class="row"><label>角度</label><input id="bgAngle" type="range" min="0" max="360" step="1" value="150"><input id="bgAngleNum" type="number" min="0" max="360" step="1" value="150"></div>
+    <div class="row"><label>中心X</label><input id="bgCenterX" type="range" min="0" max="100" step="1" value="50"><input id="bgCenterXNum" type="number" min="0" max="100" step="1" value="50"></div>
+    <div class="row"><label>中心Y</label><input id="bgCenterY" type="range" min="0" max="100" step="1" value="50"><input id="bgCenterYNum" type="number" min="0" max="100" step="1" value="50"></div>
+
+    <div class="noiseRow">
+      <span style="font-size:10px; color:var(--dim);">ノイズ</span>
+      <input id="bgNoise" type="range" min="0" max="1" step="0.05" value="0.15">
+      <button id="noiseBtn" class="miniBtn active">ON</button>
+    </div>
+
+    <div id="bgSine" class="hide">
+      <div class="row"><label>周波数</label><input id="sineFreq" type="range" min="0.1" max="8" step="0.1" value="2.0"><input id="sineFreqNum" type="number" min="0.1" max="8" step="0.1" value="2.0"></div>
+      <div class="row"><label>振幅</label><input id="sineAmp" type="range" min="0" max="120" step="1" value="30"><input id="sineAmpNum" type="number" min="0" max="120" step="1" value="30"></div>
+      <div class="row"><label>位相</label><input id="sinePhase" type="range" min="0" max="6.3" step="0.1" value="0"><input id="sinePhaseNum" type="number" min="0" max="6.3" step="0.1" value="0"></div>
+      <div class="row"><label>ソフト</label><input id="sineSoft" type="range" min="0.1" max="1" step="0.05" value="0.5"><input id="sineSoftNum" type="number" min="0.1" max="1" step="0.05" value="0.5"></div>
+    </div>
+    <div id="bgParabola" class="hide">
+      <div class="row"><label>開き具合</label><input id="parabCurve" type="range" min="0.2" max="3" step="0.1" value="1.0"><input id="parabCurveNum" type="number" min="0.2" max="3" step="0.1" value="1.0"></div>
+      <div class="row"><label>軸の向き</label><select id="parabAxis"><option value="x">x</option><option value="y">y</option></select></div>
+    </div>
+    <div id="bgHyperbola" class="hide">
+      <div class="row"><label>スケール</label><input id="hyperScale" type="range" min="10" max="300" step="5" value="100"><input id="hyperScaleNum" type="number" min="10" max="300" step="5" value="100"></div>
+      <div class="row"><label>鋭さ</label><input id="hyperSharp" type="range" min="0.1" max="4" step="0.1" value="1.0"><input id="hyperSharpNum" type="number" min="0.1" max="4" step="0.1" value="1.0"></div>
+    </div>
+    <div id="bgEllipse" class="hide">
+      <div class="row"><label>長径 r</label><input id="ellipseRx" type="range" min="0.1" max="0.9" step="0.01" value="0.5"><input id="ellipseRxNum" type="number" min="0.1" max="0.9" step="0.01" value="0.5"></div>
+      <div class="row"><label>短径 r</label><input id="ellipseRy" type="range" min="0.1" max="0.9" step="0.01" value="0.3"><input id="ellipseRyNum" type="number" min="0.1" max="0.9" step="0.01" value="0.3"></div>
+      <div class="row"><label>回転角</label><input id="ellipseRot" type="range" min="0" max="180" step="1" value="0"><input id="ellipseRotNum" type="number" min="0" max="180" step="1" value="0"></div>
+    </div>
+  </div>
+
+  <div class="btnrow">
+    <button id="presetChaos">カオス的</button>
+    <button id="presetDamp">減衰あり</button>
+    <button id="presetSym">対称</button>
+  </div>
+
+  <div class="hint">
+    画面をクリック/ドラッグしてボール2を掴み、放すと投げ出せます。<br>
+    黄色い中心点（支点）をドラッグすると、振り子の中心位置を直接移動できます。<br>
+    シフトキーを押しながらクリックすると、前の軌跡をクリアして新しく軌跡を開始します。
+  </div>
+</div>
+
+<button id="studioToggle" class="hide" type="button">管理・再生パネル</button>
+<div id="studioPanel">
+  <div class="studioHeader">
+    <div class="studioTabs">
+      <button type="button" id="tabTrails" class="active">軌跡管理</button>
+      <button type="button" id="tabWorks">作品・再生</button>
+    </div>
+    <button type="button" id="studioHideBtn" class="studioClose" title="パネルを隠す">×</button>
+  </div>
+
+  <!-- 軌跡管理タブ -->
+  <div id="paneTrails">
+    <div class="btnrow" style="margin-top:0;">
+      <button type="button" id="commitTrailBtn" title="現在の軌跡を固定してリストに追加">現在の軌跡を確定</button>
+      <button type="button" id="pasteTrailBtn" disabled>ペースト</button>
+      <button type="button" id="clearAllTrailsBtn">全削除</button>
+    </div>
+    <div id="trailList" class="trailList"></div>
+
+    <div id="trailEditor" class="editorBox hide">
+      <h3><span id="editTrailTitle">軌跡を編集</span><span id="editTrailCount" style="font-size:10px;color:var(--dim);"></span></h3>
+      <div class="row"><label>名前</label><input id="editTrailName" class="textInput" type="text" placeholder="軌跡名"></div>
+      <div class="row"><label>色</label><select id="editTrailColor"></select></div>
+      <div class="row"><label>中心位置 X (%)</label><input id="editPivotX" type="range" min="0" max="100" step="0.1" value="50"><input id="editPivotXNum" type="number" min="0" max="100" step="0.1" value="50"></div>
+      <div class="row"><label>中心位置 Y (%)</label><input id="editPivotY" type="range" min="0" max="100" step="0.1" value="50"><input id="editPivotYNum" type="number" min="0" max="100" step="0.1" value="50"></div>
+      <div class="row"><label>重力方向 (°)</label><input id="editGravAngle" type="range" min="0" max="360" step="1" value="0"><input id="editGravAngleNum" type="number" min="0" max="360" step="1" value="0"></div>
+      <div class="row"><label>線幅</label><input id="editWidth" type="range" min="1" max="10" step="0.5" value="3"><input id="editWidthNum" type="number" min="1" max="10" step="0.5" value="3"></div>
+      <div class="row"><label>点径</label><input id="editDot" type="range" min="2" max="16" step="1" value="6"><input id="editDotNum" type="number" min="2" max="16" step="1" value="6"></div>
+      <div class="btnrow" style="margin-top:8px;">
+        <button type="button" id="editCopyBtn">コピー</button>
+        <button type="button" id="editToggleVisBtn">表示/非表示</button>
+        <button type="button" id="editDeleteBtn" class="danger">削除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 作品・再生タブ -->
+  <div id="paneWorks" class="hide">
+    <div class="row">
+      <input id="workNameInput" class="textInput" type="text" placeholder="作品名を入力（例：星雲の軌道）">
+      <button type="button" id="saveWorkBtn" class="miniBtn">保存</button>
+    </div>
+    <div class="btnrow" style="margin-top:4px;">
+      <button type="button" id="exportWorkBtn">JSON書出</button>
+      <button type="button" id="importWorkBtn">JSON読込</button>
+      <input id="importWorkFile" type="file" accept=".json,application/json" class="hide">
+    </div>
+
+    <div class="studioSectionTitle">保存済み作品</div>
+    <div id="workList" class="workList"></div>
+
+    <div class="studioSectionTitle" style="display:flex;justify-content:space-between;align-items:center;">
+      <span>作品再生（アートモード）</span>
+      <span id="playbackStatus" class="playbackBadge hide">再生中</span>
+    </div>
+    <div class="btnrow" style="margin-top:4px;">
+      <button type="button" id="playToggleBtn">再生開始</button>
+      <button type="button" id="playReshuffleBtn">演出シャッフル</button>
+    </div>
+    <div class="row">
+      <label>再生速度</label>
+      <input id="playSpeed" type="range" min="0.2" max="4" step="0.05" value="1">
+      <input id="playSpeedNum" type="number" min="0.2" max="4" step="0.05" value="1">
+    </div>
+    <div class="row">
+      <label>演出モード</label>
+      <select id="playEffectMode">
+        <option value="random">ランダム（全演出）</option>
+        <option value="fade-all">フェード（全体同時）</option>
+        <option value="fade-top">フェード（上から徐々に）</option>
+        <option value="fade-bottom">フェード（下から徐々に）</option>
+        <option value="fade-diag">フェード（斜めから徐々に）</option>
+        <option value="blink">点滅（フリッカー）</option>
+        <option value="order">順序描画と減衰</option>
+      </select>
+    </div>
+    <div class="hint" style="margin-top:6px;">
+      再生中は各軌跡がランダムに表示・非表示・同時表示を繰り返し、フェード・点滅・順序描画で演出します。再生速度は自動保存されます。
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('sim');
+  const ctx = canvas.getContext('2d');
+  const graph = document.getElementById('graph');
+  const gctx = graph.getContext('2d');
+
+  let W = 0, H = 0, DPR = 1;
+  let bgDirty = true;
+  function markBgDirty(){ bgDirty = true; }
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    if (typeof markBgDirty === 'function') markBgDirty();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---- 色パレット ----
+  function hslToRgb(h, s, l){
+    const c = (1 - Math.abs(2*l - 1)) * s;
+    const x = c * (1 - Math.abs(((h/60) % 2) - 1));
+    const m = l - c/2;
+    let r=0, g=0, b=0;
+    if (h < 60){ r=c; g=x; b=0; }
+    else if (h < 120){ r=x; g=c; b=0; }
+    else if (h < 180){ r=0; g=c; b=x; }
+    else if (h < 240){ r=0; g=x; b=c; }
+    else if (h < 300){ r=x; g=0; b=c; }
+    else { r=c; g=0; b=x; }
+    return {r: Math.round((r+m)*255), g: Math.round((g+m)*255), b: Math.round((b+m)*255)};
+  }
+  function lerp(a, b, t){ return Math.round(a + (b - a) * t); }
+  function lerpColor(c1, c2, t){
+    return {r: lerp(c1.r, c2.r, t), g: lerp(c1.g, c2.g, t), b: lerp(c1.b, c2.b, t)};
+  }
+  const PALETTES = [
+    {name:'ティール', type:'solid', color:{r:78, g:205, b:196}},
+    {name:'ゴールド', type:'solid', color:{r:255, g:209, b:102}},
+    {name:'電球色', type:'solid', color:{r:255, g:235, b:210}},
+    {name:'アメジスト', type:'solid', color:{r:176, g:124, b:198}},
+    {name:'スノーホワイト', type:'solid', color:{r:175, g:223, b:228}},
+    {name:'かわいいピンク', type:'solid', color:{r:246, g:173, b:198}},
+    {name:'レモン', type:'solid', color:{r:255, g:228, b:92}},
+    {name:'新緑（グラデーション）', type:'grad', c1:{r:125, g:255, b:155}, c2:{r:31, g:191, b:107}, speed:1.2},
+    {name:'紅葉（グラデーション）', type:'grad', c1:{r:255, g:140, b:66}, c2:{r:230, g:57, b:70}, speed:1.2},
+    {name:'レインボー（グラデーション）', type:'rainbow', speed:90},
+    // 明るい背景向けの第2ボール色（コントラストが保てる明色/沈色）
+    {name:'明るい背景:ネイビー',   type:'solid', color:{r:29, g:43, b:100}},
+    {name:'明るい背景:プラム',     type:'solid', color:{r:74, g:44, b:109}},
+    {name:'明るい背景:ダークティール', type:'solid', color:{r:15, g:76, b:76}},
+    {name:'明るい背景:バーミリオン', type:'solid', color:{r:125, g:22, b:36}},
+    {name:'明るい背景:アンバー',   type:'solid', color:{r:179, g:98, b:30}},
+    {name:'明るい背景:チャコール', type:'solid', color:{r:21, g:26, b:35}}
+  ];
+  function getColor(name, t){
+    const p = PALETTES.find(x => x.name === name) || PALETTES[0];
+    if (p.type === 'solid') return p.color;
+    if (p.type === 'grad'){
+      const phase = (Math.sin(t * p.speed) + 1) / 2;
+      return lerpColor(p.c1, p.c2, phase);
+    }
+    if (p.type === 'rainbow'){
+      const hue = (t * p.speed) % 360;
+      return hslToRgb(hue, 0.75, 0.6);
+    }
+    return p.color;
+  }
+  function colorWithAlpha(c, alpha){
+    return `rgba(${c.r},${c.g},${c.b},${alpha})`;
+  }
+
+  // ---- 背景（レイヤー） ----
+  function hexToRgb(hex){
+    const n = parseInt(hex.slice(1), 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+  function sampleStops(stops, t){
+    for (let i = 1; i < stops.length; i++){
+      if (t <= stops[i].pos){
+        const a = stops[i-1], b = stops[i];
+        const span = (b.pos - a.pos) || 1;
+        const f = Math.max(0, Math.min(1, (t - a.pos) / span));
+        return {
+          r: Math.round(a.r + (b.r - a.r) * f),
+          g: Math.round(a.g + (b.g - a.g) * f),
+          b: Math.round(a.b + (b.b - a.b) * f)
+        };
+      }
+    }
+    return stops[stops.length - 1];
+  }
+  function rgbCss(c){ return `rgb(${c.r},${c.g},${c.b})`; }
+  function buildStops(colors){
+    return colors
+      .map(c => ({ ...hexToRgb(c.hex), pos: c.pos }))
+      .sort((a,b) => a.pos - b.pos);
+  }
+
+  // ---- 背景プリセット一覧 ----
+  const BG_PRESETS = [
+    // 単色
+    { id:'pure_white',    name:'ピュアホワイト',   type:'solid', colors:[{hex:'#FFFFFF', pos:0}],                                      recommended:'#111111', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'pure_black',    name:'ピュアブラック',   type:'solid', colors:[{hex:'#000000', pos:0}],                                      recommended:'#FFFFFF', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'warm_ivory',    name:'ウォームアイボリー',type:'solid', colors:[{hex:'#F4F1EA', pos:0}],                                      recommended:'#2B2623', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'cool_paper',    name:'クールペーパー',   type:'solid', colors:[{hex:'#EEF2F6', pos:0}],                                      recommended:'#1E293B', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'mid_gray',      name:'ニュートラルグレー',type:'solid', colors:[{hex:'#808080', pos:0}],                                      recommended:'#111111', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'soft_slate',    name:'ソフトスレート',   type:'solid', colors:[{hex:'#252A34', pos:0}],                                      recommended:'#E2E8F0', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'kraft_brown',   name:'クラフトブラウン', type:'solid', colors:[{hex:'#C8B297', pos:0}],                                      recommended:'#3B2816', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'muted_sage',    name:'くすみセージ',     type:'solid', colors:[{hex:'#DCE5DC', pos:0}],                                      recommended:'#243326', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'pale_blush',    name:'ペールブラッシュ', type:'solid', colors:[{hex:'#F7E8EC', pos:0}],                                      recommended:'#3B232A', center:{x:0.5,y:0.5}, angle:0 },
+    { id:'deep_indigo',   name:'ディープインディゴ',type:'solid', colors:[{hex:'#141B2D', pos:0}],                                      recommended:'#F8FAFC', center:{x:0.5,y:0.5}, angle:0 },
+    // 線形グラデーション
+    { id:'magic_hour',    name:'マジックアワー',   type:'linear', angle:175, center:{x:0.5,y:0.5}, colors:[{hex:'#1D2B64', pos:0},{hex:'#4A2C6D', pos:0.38},{hex:'#8E2B4A', pos:0.70},{hex:'#F28C4B', pos:1}], recommended:'#FFF6EA' },
+    { id:'dawn_prism',    name:'黎明のプリズム',   type:'linear', angle:135, center:{x:0.5,y:0.5}, colors:[{hex:'#DCE8F7', pos:0},{hex:'#EEDAF0', pos:0.45},{hex:'#F9D5C3', pos:0.78},{hex:'#FFF3D6', pos:1}], recommended:'#2B2D42' },
+    { id:'aurora_veil',   name:'オーロラの帳',     type:'linear', angle:160, center:{x:0.5,y:0.5}, colors:[{hex:'#0F2027', pos:0},{hex:'#1E4D5C', pos:0.35},{hex:'#38A397', pos:0.68},{hex:'#9D79BC', pos:1}], recommended:'#EAFDF8' },
+    { id:'cyber_dusk',    name:'ネオン黄昏',       type:'linear', angle:180, center:{x:0.5,y:0.5}, colors:[{hex:'#14102B', pos:0},{hex:'#3B1D5E', pos:0.40},{hex:'#B8327A', pos:0.75},{hex:'#FF8A5B', pos:1}], recommended:'#F5F3FF' },
+    { id:'matcha_parfait',name:'抹茶と練乳',       type:'linear', angle:120, center:{x:0.5,y:0.5}, colors:[{hex:'#DCEAD5', pos:0},{hex:'#F3F6E8', pos:0.45},{hex:'#F7E4E8', pos:0.80},{hex:'#E5C9D4', pos:1}], recommended:'#2E3A2D' },
+    { id:'candy_sunset',  name:'キャンディサンセット',type:'linear', angle:155, center:{x:0.5,y:0.5}, colors:[{hex:'#7B61FF', pos:0},{hex:'#D96BFF', pos:0.36},{hex:'#FF7EB6', pos:0.70},{hex:'#FFD166', pos:1}], recommended:'#241C38' },
+    // 放射状グラデーション
+    { id:'golden_halo',   name:'黄金の逆光',       type:'radial', angle:0, center:{x:0.5,y:0.35}, colors:[{hex:'#FFF7D6', pos:0},{hex:'#F7C679', pos:0.35},{hex:'#D97D54', pos:0.72},{hex:'#3A3248', pos:1}], recommended:'#241B18' },
+    { id:'lantern_glow',  name:'提灯の灯り',       type:'radial', angle:0, center:{x:0.5,y:0.55}, colors:[{hex:'#FFE8A3', pos:0},{hex:'#E87A3E', pos:0.32},{hex:'#7D262A', pos:0.68},{hex:'#1E1418', pos:1}], recommended:'#FFF2D6' },
+    { id:'underwater_ray',name:'水底の陽光',       type:'radial', angle:0, center:{x:0.5,y:0.10}, colors:[{hex:'#E6FBFF', pos:0},{hex:'#74C6D4', pos:0.30},{hex:'#2B6CB0', pos:0.68},{hex:'#112540', pos:1}], recommended:'#0F2942' },
+    { id:'ember_forge',   name:'炉心の残火',       type:'radial', angle:0, center:{x:0.5,y:0.5},  colors:[{hex:'#FFF0B3', pos:0},{hex:'#E05A2B', pos:0.30},{hex:'#5E1B24', pos:0.65},{hex:'#181316', pos:1}], recommended:'#FCE7E0' },
+    // 曲線グラデーション・バンド（サイン波 / 放物線 / 双曲線 / 楕円）
+    { id:'sine_band',     name:'正弦波バンド',     type:'sine',   angle:0, center:{x:0.5,y:0.5}, colors:[{hex:'#D9E8F5', pos:0},{hex:'#8FB8C7', pos:0.35},{hex:'#4A6FA5', pos:0.65},{hex:'#1E2B45', pos:1}], recommended:'#2B2D42', curve:{ frequency: 2.5, amplitude: 40, phase: 0, softness: 0.5 } },
+    { id:'parab_arch',    name:'放物アーチ',       type:'parabola', angle:0, center:{x:0.5,y:0.5}, colors:[{hex:'#1E1B4A', pos:0},{hex:'#3E3A7A', pos:0.40},{hex:'#7C6BB5', pos:0.75},{hex:'#E8BFA3', pos:1}], recommended:'#F8FAFC', curve:{ curvature: 1.5, axis: 'x' } },
+    { id:'hyper_saddle',  name:'双曲鞍点',         type:'hyperbola', angle:150, center:{x:0.5,y:0.5}, colors:[{hex:'#14102B', pos:0},{hex:'#3B1D5E', pos:0.40},{hex:'#6B3B7A', pos:0.70},{hex:'#B8327A', pos:1}], recommended:'#F5F3FF', curve:{ scale: 100, sharpness: 1.5 } },
+    { id:'ellipse_glow',  name:'楕円輝度',         type:'ellipse', angle:0, center:{x:0.5,y:0.5}, colors:[{hex:'#2D2E3A', pos:0},{hex:'#4A4C66', pos:0.45},{hex:'#6F6E8A', pos:0.75},{hex:'#8B7A8E', pos:1}], recommended:'#E2E8F0', curve:{ rx: 0.55, ry: 0.34, rotation: 0 } }
+  ];
+  for (const p of BG_PRESETS) p.stops = buildStops(p.colors);
+
+  // ---- 背景パラメータ状態 ----
+  const bgState = {
+    presetId: 'cyber_dusk',
+    angle: 180,
+    center: { x: 0.5, y: 0.5 },
+    noise: 0.15,
+    noiseEnabled: true,
+    curve: {
+      frequency: 2.5, amplitude: 40, phase: 0, softness: 0.5,
+      curvature: 1.5, axis: 'x',
+      scale: 100, sharpness: 1.5,
+      rx: 0.55, ry: 0.34, rotation: 0
+    }
+  };
+
+  // ---- ノイズ（ディザ）パターン ----
+  function makeNoisePattern(){
+    const size = 128;
+    const nc = document.createElement('canvas');
+    nc.width = size; nc.height = size;
+    const nctx = nc.getContext('2d');
+    const img = nctx.createImageData(size, size);
+    for (let i = 0; i < img.data.length; i += 4){
+      const v = (Math.random() * 255) | 0;
+      img.data[i] = v; img.data[i+1] = v; img.data[i+2] = v; img.data[i+3] = 48;
+    }
+    nctx.putImageData(img, 0, 0);
+    return ctx.createPattern(nc, 'repeat');
+  }
+  const noisePattern = makeNoisePattern();
+
+  function getPresetAngleRad(){
+    return (bgState.angle % 360) * Math.PI / 180;
+  }
+
+  // ---- 背景描画 ----
+
+  // ---- 状態 ----
+  let trailSeq = 1;
+  function makeTrailId(){ return 'tr_' + Date.now().toString(36) + '_' + (trailSeq++); }
+  const state = {
+    theta1: 2.15, theta2: 0.95, omega1: 0, omega2: 0,
+    t: 0, paused: false, trails: true, trailDecay: true, showPendulum: true, showGrid: true,
+    gravity: 600, gravityAngle: 0, damping: 0.05,
+    pivotX: 50, pivotY: 50,
+    L1: 220, L2: 220, m1: 2.2, m2: 2.2,
+    trailFade: 15.0, trailWidth: 3, trailDot: 6,
+    trail2: [],    // 過去の軌跡／管理対象軌跡
+    trailNew: null,  // 現在の軌跡（初期化時に newTrail() を代入）
+    lastTrailX: null, lastTrailY: null, lastTrailTime: null,
+    energyHist: [],
+    chaosMode: false,
+    maxE: 0,
+    color1: 'レインボー（グラデーション）',
+    color2: '電球色'
+  };
+  function newTrail(opts = {}){
+    const id = opts.id || makeTrailId();
+    return {
+      id,
+      name: opts.name || `軌跡 ${trailSeq - 1}`,
+      visible: opts.visible !== undefined ? opts.visible : true,
+      frozen: !!opts.frozen,
+      pivotX: opts.pivotX !== undefined ? opts.pivotX : state.pivotX,
+      pivotY: opts.pivotY !== undefined ? opts.pivotY : state.pivotY,
+      gravityAngle: opts.gravityAngle !== undefined ? opts.gravityAngle : state.gravityAngle,
+      width: opts.width !== undefined ? opts.width : state.trailWidth,
+      dot: opts.dot !== undefined ? opts.dot : state.trailDot,
+      colorName: opts.colorName || state.color2,
+      points: opts.points || []
+    };
+  }
+  state.trailNew = newTrail();
+
+  // ---- DOM ----
+  const $ = id => document.getElementById(id);
+
+  // 色セレクト
+  const sel1 = $('color1'), sel2 = $('color2');
+  PALETTES.forEach(p => {
+    const o1 = document.createElement('option'); o1.value = p.name; o1.textContent = p.name; sel1.appendChild(o1);
+    const o2 = document.createElement('option'); o2.value = p.name; o2.textContent = p.name; sel2.appendChild(o2);
+  });
+  sel1.value = state.color1;
+  sel2.value = state.color2;
+  sel1.addEventListener('change', e => { state.color1 = e.target.value; });
+  sel2.addEventListener('change', e => { state.color2 = e.target.value; });
+
+  const sliders = {
+    gravity:      {el:$('gravity'),      num:$('gravityNum'),      key:'gravity',      fmt:v=>v.toFixed(0)},
+    gravityAngle: {el:$('gravityAngle'), num:$('gravityAngleNum'), key:'gravityAngle', fmt:v=>v.toFixed(0)},
+    pivotX:       {el:$('pivotX'),       num:$('pivotXNum'),       key:'pivotX',       fmt:v=>v.toFixed(1)},
+    pivotY:       {el:$('pivotY'),       num:$('pivotYNum'),       key:'pivotY',       fmt:v=>v.toFixed(1)},
+    damping:      {el:$('damping'),      num:$('dampingNum'),      key:'damping',      fmt:v=>v.toFixed(2)},
+    len1:         {el:$('len1'),         num:$('len1Num'),         key:'L1',           fmt:v=>v.toFixed(0)},
+    len2:         {el:$('len2'),         num:$('len2Num'),         key:'L2',           fmt:v=>v.toFixed(0)},
+    mass1:        {el:$('mass1'),        num:$('mass1Num'),        key:'m1',           fmt:v=>v.toFixed(1)},
+    mass2:        {el:$('mass2'),        num:$('mass2Num'),        key:'m2',           fmt:v=>v.toFixed(1)},
+    trailFade:    {el:$('trailFade'),    num:$('trailFadeNum'),    key:'trailFade',    fmt:v=>v.toFixed(1)},
+    trailWidth:   {el:$('trailWidth'),   num:$('trailWidthNum'),   key:'trailWidth',   fmt:v=>v.toFixed(1)},
+    trailDot:     {el:$('trailDot'),     num:$('trailDotNum'),     key:'trailDot',     fmt:v=>String(Math.round(v))}
+  };
+  const gravDial = $('gravDial');
+  const gravArrow = $('gravArrow');
+  const gravDirBtns = Array.from(document.querySelectorAll('.gravDirBtn'));
+  function normalizeAngleDeg(deg){
+    let a = ((deg % 360) + 360) % 360;
+    return Math.round(a);
+  }
+  function updateGravityDirectionUI(){
+    const deg = normalizeAngleDeg(state.gravityAngle);
+    // 0°=下, 90°=右, 180°=上, 270°=左 -> CSS rotateは時計回りなので -deg
+    gravArrow.style.transform = `translateX(-50%) rotate(${-deg}deg)`;
+    gravDirBtns.forEach(btn => {
+      const target = parseInt(btn.dataset.angle, 10);
+      btn.classList.toggle('active', deg === target || (deg === 360 && target === 0));
+    });
+  }
+  function setGravityAngle(deg){
+    const a = normalizeAngleDeg(deg);
+    state.gravityAngle = a;
+    sliders.gravityAngle.el.value = a;
+    sliders.gravityAngle.num.value = a;
+    updateGravityDirectionUI();
+  }
+  function setPivotPercent(px, py){
+    state.pivotX = Math.max(0, Math.min(100, Math.round(px * 10) / 10));
+    state.pivotY = Math.max(0, Math.min(100, Math.round(py * 10) / 10));
+    sliders.pivotX.el.value = state.pivotX; sliders.pivotX.num.value = state.pivotX;
+    sliders.pivotY.el.value = state.pivotY; sliders.pivotY.num.value = state.pivotY;
+  }
+
+  for (const k in sliders){
+    const s = sliders[k];
+    s.el.addEventListener('input', e => {
+      const v = parseFloat(e.target.value);
+      state[s.key] = v;
+      s.num.value = v;
+      if (k === 'damping') state.chaosMode = false;
+      if (k === 'gravityAngle') updateGravityDirectionUI();
+    });
+    s.num.addEventListener('change', e => {
+      let v = parseFloat(e.target.value);
+      if (isNaN(v)) v = parseFloat(s.el.value);
+      v = Math.max(parseFloat(s.el.min), Math.min(parseFloat(s.el.max), v));
+      state[s.key] = v;
+      s.el.value = v;
+      s.num.value = v;
+      if (k === 'damping') state.chaosMode = false;
+      if (k === 'gravityAngle') updateGravityDirectionUI();
+    });
+  }
+
+  // 重力方向コンパス（ドラッグでリアルタイム変更）
+  let draggingDial = false;
+  function updateDialFromPointer(e){
+    const r = gravDial.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    if (Math.hypot(dx, dy) < 2) return;
+    // 下(0,1)=0°, 右(1,0)=90°, 上(0,-1)=180°, 左(-1,0)=270°
+    const deg = Math.atan2(dx, dy) * 180 / Math.PI;
+    setGravityAngle(deg);
+  }
+  gravDial.addEventListener('pointerdown', e => {
+    draggingDial = true;
+    gravDial.setPointerCapture(e.pointerId);
+    updateDialFromPointer(e);
+  });
+  gravDial.addEventListener('pointermove', e => {
+    if (!draggingDial) return;
+    updateDialFromPointer(e);
+  });
+  gravDial.addEventListener('pointerup', () => { draggingDial = false; });
+  gravDial.addEventListener('pointercancel', () => { draggingDial = false; });
+
+  gravDirBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      setGravityAngle(parseInt(btn.dataset.angle, 10));
+    });
+  });
+
+  $('pivotCenterBtn').addEventListener('click', () => {
+    setPivotPercent(50, 50);
+  });
+
+  $('pauseBtn').addEventListener('click', () => {
+    state.paused = !state.paused;
+    $('pauseBtn').textContent = state.paused ? '再開' : '一時停止';
+    $('pauseBtn').classList.toggle('active', state.paused);
+  });
+  $('resetBtn').addEventListener('click', resetState);
+  $('trailBtn').addEventListener('click', () => {
+    state.trails = !state.trails;
+    $('trailBtn').textContent = state.trails ? '軌跡 ON' : '軌跡 OFF';
+    $('trailBtn').classList.toggle('active', state.trails);
+  });
+  $('trailDecayBtn').addEventListener('click', () => {
+    state.trailDecay = !state.trailDecay;
+    $('trailDecayBtn').textContent = state.trailDecay ? '減衰 ON' : '減衰 OFF';
+    $('trailDecayBtn').classList.toggle('active', state.trailDecay);
+  });
+  $('pendulumBtn').addEventListener('click', () => {
+    state.showPendulum = !state.showPendulum;
+    $('pendulumBtn').textContent = state.showPendulum ? '振り子 ON' : '振り子 OFF';
+    $('pendulumBtn').classList.toggle('active', state.showPendulum);
+  });
+
+  $('presetChaos').addEventListener('click', () => applyPreset({
+    gravity: 600, damping: 0.0, L1: 220, L2: 220, m1: 2.2, m2: 2.2,
+    theta1: 2.2, theta2: 1.4, omega1: 1.0, omega2: -2.5,
+    chaos: true
+  }));
+  $('presetDamp').addEventListener('click', () => applyPreset({
+    gravity: 600, damping: 0.03, L1: 220, L2: 220, m1: 2.2, m2: 2.2,
+    theta1: 2.4, theta2: 0.4, omega1: 0, omega2: 0,
+    chaos: false
+  }));
+  $('presetSym').addEventListener('click', () => applyPreset({
+    gravity: 600, damping: 0.3, L1: 220, L2: 220, m1: 2.2, m2: 2.2,
+    theta1: 2.0, theta2: 2.0, omega1: 0, omega2: 0,
+    chaos: false
+  }));
+
+  function applyPreset(p){
+    if (playback.active) stopPlayback();
+    state.gravity = p.gravity; state.damping = p.damping;
+    state.L1 = p.L1; state.L2 = p.L2; state.m1 = p.m1; state.m2 = p.m2;
+    state.theta1 = p.theta1; state.theta2 = p.theta2;
+    state.omega1 = p.omega1; state.omega2 = p.omega2;
+    state.t = 0; state.trail2 = []; state.trailNew = newTrail();
+    state.lastTrailX = null; state.lastTrailY = null; state.lastTrailTime = null;
+    state.energyHist = []; state.maxE = 0;
+    state.chaosMode = !!p.chaos;
+    state.paused = false;
+    $('pauseBtn').textContent = '一時停止'; $('pauseBtn').classList.remove('active');
+    syncSliders();
+    selectedTrailId = null;
+    renderTrailList();
+  }
+  function syncSliders(){
+    sliders.gravity.el.value = state.gravity;           sliders.gravity.num.value = state.gravity;
+    sliders.gravityAngle.el.value = state.gravityAngle; sliders.gravityAngle.num.value = state.gravityAngle;
+    sliders.pivotX.el.value = state.pivotX;             sliders.pivotX.num.value = state.pivotX;
+    sliders.pivotY.el.value = state.pivotY;             sliders.pivotY.num.value = state.pivotY;
+    sliders.damping.el.value = state.damping;           sliders.damping.num.value = state.damping;
+    sliders.len1.el.value = state.L1;                   sliders.len1.num.value = state.L1;
+    sliders.len2.el.value = state.L2;                   sliders.len2.num.value = state.L2;
+    sliders.mass1.el.value = state.m1;                  sliders.mass1.num.value = state.m1;
+    sliders.mass2.el.value = state.m2;                  sliders.mass2.num.value = state.m2;
+    sliders.trailFade.el.value = state.trailFade;       sliders.trailFade.num.value = state.trailFade;
+    sliders.trailWidth.el.value = state.trailWidth;     sliders.trailWidth.num.value = state.trailWidth;
+    sliders.trailDot.el.value = state.trailDot;         sliders.trailDot.num.value = state.trailDot;
+    updateGravityDirectionUI();
+  }
+  function resetState(){
+    if (playback.active) stopPlayback();
+    state.theta1 = 2.15; state.theta2 = 0.95; state.omega1 = 0; state.omega2 = 0;
+    state.t = 0; state.trail2 = []; state.trailNew = newTrail();
+    state.lastTrailX = null; state.lastTrailY = null; state.lastTrailTime = null;
+    state.energyHist = []; state.maxE = 0;
+    selectedTrailId = null;
+    renderTrailList();
+  }
+
+  // ---- 背景 UI ----
+  function currentPreset(){ return BG_PRESETS.find(p => p.id === bgState.presetId) || BG_PRESETS[0]; }
+
+  function refreshBgUI(){
+    $('bgAngle').value = bgState.angle; $('bgAngleNum').value = bgState.angle;
+    $('bgCenterX').value = Math.round(bgState.center.x * 100); $('bgCenterXNum').value = Math.round(bgState.center.x * 100);
+    $('bgCenterY').value = Math.round(bgState.center.y * 100); $('bgCenterYNum').value = Math.round(bgState.center.y * 100);
+    $('bgNoise').value = bgState.noise;
+
+    const type = currentPreset().type;
+    $('bgSine').classList.toggle('hide', type !== 'sine');
+    $('bgParabola').classList.toggle('hide', type !== 'parabola');
+    $('bgHyperbola').classList.toggle('hide', type !== 'hyperbola');
+    $('bgEllipse').classList.toggle('hide', type !== 'ellipse');
+    $('sineFreq').value = bgState.curve.frequency; $('sineFreqNum').value = bgState.curve.frequency;
+    $('sineAmp').value = bgState.curve.amplitude; $('sineAmpNum').value = bgState.curve.amplitude;
+    $('sinePhase').value = bgState.curve.phase; $('sinePhaseNum').value = bgState.curve.phase;
+    $('sineSoft').value = bgState.curve.softness; $('sineSoftNum').value = bgState.curve.softness;
+    $('parabCurve').value = bgState.curve.curvature; $('parabCurveNum').value = bgState.curve.curvature;
+    $('parabAxis').value = bgState.curve.axis;
+    $('hyperScale').value = bgState.curve.scale; $('hyperScaleNum').value = bgState.curve.scale;
+    $('hyperSharp').value = bgState.curve.sharpness; $('hyperSharpNum').value = bgState.curve.sharpness;
+    $('ellipseRx').value = bgState.curve.rx; $('ellipseRxNum').value = bgState.curve.rx;
+    $('ellipseRy').value = bgState.curve.ry; $('ellipseRyNum').value = bgState.curve.ry;
+    $('ellipseRot').value = bgState.curve.rotation; $('ellipseRotNum').value = bgState.curve.rotation;
+  }
+
+  function applyBgPreset(id){
+    const p = BG_PRESETS.find(x => x.id === id);
+    if (!p) return;
+    bgSelect.value = id;
+    markBgDirty();
+    bgState.presetId = p.id;
+    bgState.angle = (p.angle === undefined) ? 0 : p.angle;
+    bgState.center = { x: p.center.x, y: p.center.y };
+    bgState.noise = 0.15;
+    bgState.noiseEnabled = true;
+    $('noiseBtn').textContent = 'ON';
+    $('noiseBtn').classList.add('active');
+    if (p.curve){
+      bgState.curve = { ...bgState.curve, ...p.curve };
+    }
+    $('bgRecSwatch').style.background = p.recommended;
+    const hex = p.recommended;
+    $('bgRecHex').textContent = hex;
+    $('bgRecLabel').textContent = '推奨線画色（' + p.name + '）';
+    refreshBgUI();
+    updateBrightBgSuggest();
+  }
+
+  // 明るい背景かどうか判定し、第2ボール色の推奨を表示する
+  function backgroundLuminance(){
+    const p = currentPreset();
+    return p.stops.reduce((sum, s) => sum + (0.2126 * s.r/255 + 0.7152 * s.g/255 + 0.0722 * s.b/255), 0) / p.stops.length;
+  }
+  function updateBrightBgSuggest(){
+    const luma = backgroundLuminance();
+    const row = $('bgSuggest');
+    if (luma > 0.5){
+      row.style.display = 'block';
+      const wrap = $('bgSuggestSwatches');
+      wrap.innerHTML = '';
+      for (const p of PALETTES){
+        if (!p.name.startsWith('明るい背景')) continue;
+        const b = document.createElement('button');
+        b.className = 'suggestSwatch' + (p.name === state.color2 ? ' active' : '');
+        b.style.background = rgbCss(p.color);
+        b.title = p.name;
+        b.addEventListener('click', () => {
+          state.color2 = p.name;
+          sel2.value = p.name;
+          row.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+          b.classList.add('active');
+        });
+        wrap.appendChild(b);
+      }
+    } else {
+      row.style.display = 'none';
+    }
+  }
+
+  // プリセット選択を実装
+  const bgSelect = $('bgPreset');
+  BG_PRESETS.forEach(p => {
+    const o = document.createElement('option');
+    o.value = p.id; o.textContent = `${p.name}（${p.type}）`;
+    bgSelect.appendChild(o);
+  });
+  bgSelect.addEventListener('change', () => applyBgPreset(bgSelect.value));
+
+  // 格子 ON/OFF
+  $('gridBtn').addEventListener('click', () => {
+    state.showGrid = !state.showGrid;
+    $('gridBtn').textContent = state.showGrid ? '格子 ON' : '格子 OFF';
+    $('gridBtn').classList.toggle('active', state.showGrid);
+  });
+
+  // ボックス化（レイジー・リコール）ヘルパー
+  function fmtNum(v){ return String(Math.round(v * 100) / 100); }
+  function wireBgSlider(rangeId, numId, get, set, fmt){
+    const el = $(rangeId), num = $(numId);
+    el.addEventListener('input', () => {
+      const v = parseFloat(el.value);
+      set(v);
+      markBgDirty();
+      num.value = fmt(v);
+    });
+    num.addEventListener('change', () => {
+      let v = parseFloat(num.value);
+      if (isNaN(v)) v = parseFloat(el.value);
+      v = Math.max(parseFloat(el.min), Math.min(parseFloat(el.max), v));
+      set(v);
+      markBgDirty();
+      el.value = v;
+      num.value = fmt(v);
+    });
+  }
+
+  wireBgSlider('bgAngle', 'bgAngleNum', () => bgState.angle, v => { bgState.angle = v; }, v => String(Math.round(v)));
+  wireBgSlider('bgCenterX', 'bgCenterXNum', () => bgState.center.x, v => { bgState.center.x = Math.max(0, Math.min(1, v / 100)); }, v => String(Math.round(v)));
+  wireBgSlider('bgCenterY', 'bgCenterYNum', () => bgState.center.y, v => { bgState.center.y = Math.max(0, Math.min(1, v / 100)); }, v => String(Math.round(v)));
+  $('bgNoise').addEventListener('input', () => {
+    bgState.noise = parseFloat($('bgNoise').value) || 0;
+    markBgDirty();
+  });
+
+  // ノイズトグル
+  $('noiseBtn').addEventListener('click', () => {
+    bgState.noiseEnabled = !bgState.noiseEnabled;
+    $('noiseBtn').textContent = bgState.noiseEnabled ? 'ON' : 'OFF';
+    $('noiseBtn').classList.toggle('active', bgState.noiseEnabled);
+    markBgDirty();
+  });
+
+  // 曲線固有スライダー
+  wireBgSlider('sineFreq', 'sineFreqNum', () => bgState.curve.frequency, v => { bgState.curve.frequency = v; }, v => fmtNum(v));
+  wireBgSlider('sineAmp', 'sineAmpNum', () => bgState.curve.amplitude, v => { bgState.curve.amplitude = v; }, v => fmtNum(v));
+  wireBgSlider('sinePhase', 'sinePhaseNum', () => bgState.curve.phase, v => { bgState.curve.phase = v; }, v => fmtNum(v));
+  wireBgSlider('sineSoft', 'sineSoftNum', () => bgState.curve.softness, v => { bgState.curve.softness = v; }, v => fmtNum(v));
+  wireBgSlider('parabCurve', 'parabCurveNum', () => bgState.curve.curvature, v => { bgState.curve.curvature = v; }, v => fmtNum(v));
+  wireBgSlider('hyperScale', 'hyperScaleNum', () => bgState.curve.scale, v => { bgState.curve.scale = v; }, v => fmtNum(v));
+  wireBgSlider('hyperSharp', 'hyperSharpNum', () => bgState.curve.sharpness, v => { bgState.curve.sharpness = v; }, v => fmtNum(v));
+  wireBgSlider('ellipseRx', 'ellipseRxNum', () => bgState.curve.rx, v => { bgState.curve.rx = v; }, v => fmtNum(v));
+  wireBgSlider('ellipseRy', 'ellipseRyNum', () => bgState.curve.ry, v => { bgState.curve.ry = v; }, v => fmtNum(v));
+  wireBgSlider('ellipseRot', 'ellipseRotNum', () => bgState.curve.rotation, v => { bgState.curve.rotation = v; }, v => fmtNum(v));
+
+  $('parabAxis').addEventListener('change', () => { bgState.curve.axis = $('parabAxis').value; markBgDirty(); });
+
+  // 初期表示
+  applyBgPreset('cyber_dusk');
+
+  // ---- 物理 ----
+  const FIXED = 1/120;
+  function pivot(){ return {x: W * (state.pivotX / 100), y: H * (state.pivotY / 100)}; }
+  function bobs(){
+    const p = pivot();
+    const x1 = p.x + state.L1 * Math.sin(state.theta1);
+    const y1 = p.y + state.L1 * Math.cos(state.theta1);
+    const x2 = x1 + state.L2 * Math.sin(state.theta2);
+    const y2 = y1 + state.L2 * Math.cos(state.theta2);
+    return {p, x1, y1, x2, y2};
+  }
+  function energy(){
+    const {p,x1,y1,x2,y2} = bobs();
+    const v1x = state.omega1 * state.L1 * Math.cos(state.theta1);
+    const v1y = -state.omega1 * state.L1 * Math.sin(state.theta1);
+    const v2x = v1x + state.omega2 * state.L2 * Math.cos(state.theta2);
+    const v2y = v1y - state.omega2 * state.L2 * Math.sin(state.theta2);
+    const KE = 0.5*state.m1*(v1x*v1x+v1y*v1y) + 0.5*state.m2*(v2x*v2x+v2y*v2y);
+    const gRad = state.gravityAngle * Math.PI / 180;
+    const gx = Math.sin(gRad), gy = Math.cos(gRad);
+    const PE = -state.m1*state.gravity*((x1 - p.x)*gx + (y1 - p.y)*gy)
+               -state.m2*state.gravity*((x2 - p.x)*gx + (y2 - p.y)*gy);
+    return KE + PE;
+  }
+  function step(dt){
+    const {gravity:g, damping:d, L1, L2, m1, m2} = state;
+    const gRad = state.gravityAngle * Math.PI / 180;
+    const phi1 = state.theta1 - gRad;
+    const phi2 = state.theta2 - gRad;
+    const s1 = Math.sin(phi1);
+    const s12 = Math.sin(phi1 - phi2);
+    const s2sq = s12 * s12;
+
+    const denom1 = L1 * (m1 + m2 * s2sq);
+    const num1 = -g*(m1+m2)*s1
+      - m2*g*Math.sin(phi1 - 2*phi2)
+      - m2*s12*(state.omega2*state.omega2*L2 + state.omega1*state.omega1*L1*Math.cos(phi1-phi2))
+      - m2*state.omega1*state.omega2*L1*s12;
+    const alpha1 = num1 / denom1;
+
+    const denom2 = L2 * (1 + (m1/m2)*s2sq);
+    const num2 = m2*s12*(state.omega1*state.omega1*L1*Math.cos(phi1-phi2)
+      + 2*state.omega1*state.omega2*L1 + state.omega2*state.omega2*L2)
+      + m2*g*Math.sin(phi1 - phi2);
+    const alpha2 = num2 / denom2;
+
+    const damp = Math.exp(-d * dt);
+    state.omega1 = (state.omega1 + alpha1 * dt) * damp;
+    state.omega2 = (state.omega2 + alpha2 * dt) * damp;
+    state.theta1 += state.omega1 * dt;
+    state.theta2 += state.omega2 * dt;
+    state.t += dt;
+  }
+
+  // ---- 入力（ドラッグ/投げ出し・支点移動） ----
+  let dragging = false;
+  let draggingPivot = false;
+  let hoveringPivot = false;
+  let dragHistory = []; // {x,y,t}
+
+  function isNearPivot(pos){
+    if (!state.showPendulum) return false;
+    const p = pivot();
+    return Math.hypot(pos.x - p.x, pos.y - p.y) <= 18;
+  }
+
+  function pointerPos(e){
+    const r = canvas.getBoundingClientRect();
+    return {x: e.clientX - r.left, y: e.clientY - r.top};
+  }
+  function pushHist(pos, now){
+    dragHistory.push({x: pos.x, y: pos.y, t: now});
+    while (dragHistory.length && dragHistory[0].t < now - 250) dragHistory.shift();
+  }
+  function angleDiff(a, b){
+    return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  }
+
+  function setBob2At(pos){
+    const p = pivot();
+    let dx = pos.x - p.x, dy = pos.y - p.y;
+    let d = Math.hypot(dx, dy);
+    if (d < 0.001){ dx = 0; dy = 1; d = 1; }
+    const minD = Math.abs(state.L1 - state.L2) + 1;
+    const maxD = state.L1 + state.L2 - 1;
+    d = Math.max(minD, Math.min(maxD, d));
+    const inv = d / Math.hypot(dx, dy);
+    dx *= inv; dy *= inv;
+    const angV = Math.atan2(dx, dy);
+
+    const cosPhi = Math.max(-1, Math.min(1,
+      (state.L1*state.L1 + d*d - state.L2*state.L2) / (2*state.L1*d)));
+    const phi = Math.acos(cosPhi);
+    const t1a = angV - phi, t1b = angV + phi;
+    state.theta1 = angleDiff(t1a, state.theta1) < angleDiff(t1b, state.theta1) ? t1a : t1b;
+
+    const x1 = p.x + state.L1 * Math.sin(state.theta1);
+    const y1 = p.y + state.L1 * Math.cos(state.theta1);
+    const bx2 = p.x + dx, by2 = p.y + dy;
+    state.theta2 = Math.atan2(bx2 - x1, by2 - y1);
+  }
+
+  function deltaVelocity(now){
+    if (dragHistory.length < 2) return {vx: 0, vy: 0};
+    const last = dragHistory[dragHistory.length - 1];
+    const target = now - 100;
+    let best = dragHistory[0], bestD = Infinity;
+    for (const s of dragHistory){
+      const d = Math.abs(s.t - target);
+      if (d < bestD){ bestD = d; best = s; }
+    }
+    const dt = (last.t - best.t) / 1000;
+    if (dt <= 0.02) return {vx: 0, vy: 0};
+    return {vx: (last.x - best.x) / dt, vy: (last.y - best.y) / dt};
+  }
+
+  function omegaFromVelocity(vx, vy){
+    const c1 = Math.cos(state.theta1), s1 = Math.sin(state.theta1);
+    const c2 = Math.cos(state.theta2), s2 = Math.sin(state.theta2);
+    const det = state.L1 * state.L2 * Math.sin(state.theta1 - state.theta2);
+    if (Math.abs(det) < 1e-3){
+      state.omega2 = (vx * c2 - vy * s2) / state.L2;
+      state.omega1 = 0;
+      return;
+    }
+    state.omega1 = -state.L2 * (vx * s2 + vy * c2) / det;
+    state.omega2 = state.L1 * (c1 * vy + s1 * vx) / det;
+    state.omega1 = Math.max(-15, Math.min(15, state.omega1));
+    state.omega2 = Math.max(-15, Math.min(15, state.omega2));
+  }
+
+  function applyAccelerationKick(now, prevVel){
+    const v = deltaVelocity(now);
+    const dt = 0.1;
+    const ax = (v.vx - prevVel.vx) / dt;
+    const ay = (v.vy - prevVel.vy) / dt;
+    const perp1 = ax * Math.cos(state.theta1) - ay * Math.sin(state.theta1);
+    const perp2 = ax * Math.cos(state.theta2) - ay * Math.sin(state.theta2);
+    state.omega1 += (perp1 / state.L1) * dt;
+    state.omega2 += (perp2 / state.L2) * dt;
+    state.omega1 = Math.max(-15, Math.min(15, state.omega1));
+    state.omega2 = Math.max(-15, Math.min(15, state.omega2));
+    return v;
+  }
+
+  let prevDragVel = {vx: 0, vy: 0};
+
+  canvas.addEventListener('pointerdown', e => {
+    if (playback.active) return;
+    const pos = pointerPos(e);
+    if (isNearPivot(pos)){
+      draggingPivot = true;
+      canvas.style.cursor = 'grabbing';
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+    dragging = true;
+    dragHistory = [];
+    prevDragVel = {vx: 0, vy: 0};
+    if (e.shiftKey){
+      // シフトキー: 前の軌跡をクリアして新規スタート
+      state.trail2 = [];
+      state.trailNew = newTrail();
+      selectedTrailId = null;
+    } else {
+      // 通常: 既存の前軌跡をそのまま残し、新しい軌跡を開始
+      if (state.trailNew.points.length) state.trail2.push(state.trailNew);
+      state.trailNew = newTrail();
+    }
+    renderTrailList();
+    state.lastTrailX = null;
+    state.lastTrailY = null;
+    state.lastTrailTime = null;
+    pushHist(pos, e.timeStamp || performance.now());
+    // 掴む時点で以前の動きの加速度（角速度）をリセット
+    state.omega1 = 0; state.omega2 = 0;
+    setBob2At(pos);
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    const pos = pointerPos(e);
+    if (draggingPivot){
+      setPivotPercent((pos.x / W) * 100, (pos.y / H) * 100);
+      return;
+    }
+    if (!dragging){
+      const near = isNearPivot(pos);
+      if (near !== hoveringPivot){
+        hoveringPivot = near;
+        canvas.style.cursor = near ? 'grab' : 'crosshair';
+      }
+      return;
+    }
+    const now = e.timeStamp || performance.now();
+    pushHist(pos, now);
+    setBob2At(pos);
+    const v = deltaVelocity(now);
+    omegaFromVelocity(v.vx, v.vy);
+    prevDragVel = v;
+  });
+
+  canvas.addEventListener('pointerup', e => {
+    if (draggingPivot){
+      draggingPivot = false;
+      const pos = pointerPos(e);
+      hoveringPivot = isNearPivot(pos);
+      canvas.style.cursor = hoveringPivot ? 'grab' : 'crosshair';
+      return;
+    }
+    if (!dragging) return;
+    dragging = false;
+    const pos = pointerPos(e);
+    const now = e.timeStamp || performance.now();
+    pushHist(pos, now);
+    setBob2At(pos);
+    const v = deltaVelocity(now);
+    omegaFromVelocity(v.vx, v.vy);
+    applyAccelerationKick(now, prevDragVel);
+    dragHistory = [];
+  });
+  canvas.addEventListener('pointercancel', () => {
+    dragging = false;
+    draggingPivot = false;
+    hoveringPivot = false;
+    canvas.style.cursor = 'crosshair';
+    dragHistory = [];
+  });
+
+  // ---- 軌跡 ----
+  const TRAIL_DIST = 8;
+  const TRAIL_TIME_MIN = 25;
+
+  function worldToLocal(seg, x, y){
+    const cx = W * ((seg.pivotX ?? 50) / 100);
+    const cy = H * ((seg.pivotY ?? 50) / 100);
+    const gRad = (seg.gravityAngle || 0) * Math.PI / 180;
+    const rx = x - cx, ry = y - cy;
+    const c = Math.cos(gRad), s = Math.sin(gRad);
+    return { lx: rx * c - ry * s, ly: rx * s + ry * c };
+  }
+  function localToWorld(seg, lx, ly){
+    const cx = W * ((seg.pivotX ?? 50) / 100);
+    const cy = H * ((seg.pivotY ?? 50) / 100);
+    const gRad = (seg.gravityAngle || 0) * Math.PI / 180;
+    const c = Math.cos(gRad), s = Math.sin(gRad);
+    return { x: cx + lx * c + ly * s, y: cy - lx * s + ly * c };
+  }
+  function recolorTrail(seg){
+    const name = seg.colorName || state.color2;
+    for (let i = 0; i < seg.points.length; i++){
+      const pt = seg.points[i];
+      const ptT = pt.t !== undefined ? pt.t : i * 0.05;
+      pt.color = getColor(name, ptT);
+    }
+  }
+  function allTrails(){
+    const list = [...state.trail2];
+    if (state.trailNew && state.trailNew.points.length) list.push(state.trailNew);
+    return list;
+  }
+
+  let trailListDirtyTimer = 0;
+  function pushTrailPoint(x, y){
+    if (!state.trails || playback.active) return;
+    const now = performance.now();
+    const seg = state.trailNew;
+    if (seg.points.length === 0){
+      seg.pivotX = state.pivotX;
+      seg.pivotY = state.pivotY;
+      seg.gravityAngle = state.gravityAngle;
+      seg.width = state.trailWidth;
+      seg.dot = state.trailDot;
+      seg.colorName = state.color2;
+    }
+    const last = seg.points[seg.points.length - 1];
+    if (last){
+      const lp = localToWorld(seg, last.lx, last.ly);
+      const d = Math.hypot(x - lp.x, y - lp.y);
+      if (d < TRAIL_DIST) return;
+      if (now - last.time < TRAIL_TIME_MIN) return;
+    }
+    const loc = worldToLocal(seg, x, y);
+    seg.points.push({
+      lx: loc.lx, ly: loc.ly, t: state.t, time: now,
+      color: getColor(seg.colorName || state.color2, state.t)
+    });
+    const maxPts = state.trailDecay ? 600 : 2000;
+    while (seg.points.length > maxPts) seg.points.shift();
+    if (seg.points.length === 1) renderTrailList();
+  }
+
+  function updateTrails(dt){
+    if (playback.active) return;
+    if (!state.trailDecay) return;
+    const now = performance.now();
+    const fadeMs = state.trailFade * 1000;
+    const prevCount = state.trail2.length;
+    state.trail2 = state.trail2
+      .map(seg => seg.frozen ? seg : ({...seg, points: seg.points.filter(p => now - p.time <= fadeMs)}))
+      .filter(seg => seg.points.length > 0);
+    if (!state.trailNew.frozen){
+      state.trailNew.points = state.trailNew.points.filter(p => now - p.time <= fadeMs);
+    }
+    if (state.trail2.length !== prevCount) renderTrailList();
+  }
+
+  // ---- 再生モード（アート再生エンジン） ----
+  const STORAGE_WORKS_KEY = 'furiko_works_v1';
+  const STORAGE_SPEED_KEY = 'furiko_playback_speed_v1';
+  const PLAYBACK_EFFECTS = ['fade-all', 'fade-top', 'fade-bottom', 'fade-diag', 'blink', 'order'];
+
+  function loadPersistedSpeed(){
+    try {
+      const raw = localStorage.getItem(STORAGE_SPEED_KEY);
+      const v = parseFloat(raw);
+      if (!isNaN(v) && v >= 0.2 && v <= 4.0) return v;
+    } catch(_){}
+    return 1.0;
+  }
+  function persistSpeed(v){
+    try { localStorage.setItem(STORAGE_SPEED_KEY, String(v)); } catch(_){}
+  }
+
+  const playback = {
+    active: false,
+    speed: loadPersistedSpeed(),
+    effectMode: 'random',
+    tracks: new Map(), // id -> { phase, progress, duration, effect, diagAngle }
+    savedPaused: false,
+    savedShowPendulum: true
+  };
+
+  function pickEffect(){
+    if (playback.effectMode !== 'random') return playback.effectMode;
+    return PLAYBACK_EFFECTS[(Math.random() * PLAYBACK_EFFECTS.length) | 0];
+  }
+  function pickDiagAngle(){
+    const dirs = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+    return dirs[(Math.random() * dirs.length) | 0];
+  }
+  function randRange(a, b){ return a + Math.random() * (b - a); }
+
+  function initPlaybackTracks(){
+    playback.tracks.clear();
+    const list = allTrails().filter(s => s.points && s.points.length > 0);
+    if (!list.length) return;
+    // 最初は1〜2本をすぐ出現させ、残りはランダム遅延で同時表示・入れ替わりを演出
+    const orderIdx = list.map((_, i) => i).sort(() => Math.random() - 0.5);
+    const immediateCount = Math.min(list.length, Math.max(1, Math.min(2, Math.ceil(list.length * 0.5))));
+    orderIdx.forEach((idx, rank) => {
+      const seg = list[idx];
+      if (rank < immediateCount){
+        playback.tracks.set(seg.id, {
+          phase: 'entering',
+          progress: 0,
+          duration: randRange(1.3, 2.4),
+          effect: pickEffect(),
+          diagAngle: pickDiagAngle()
+        });
+      } else {
+        playback.tracks.set(seg.id, {
+          phase: 'hidden',
+          progress: 0,
+          duration: randRange(0.4, 2.6),
+          effect: pickEffect(),
+          diagAngle: pickDiagAngle()
+        });
+      }
+    });
+  }
+
+  function startPlayback(){
+    const list = allTrails().filter(s => s.points && s.points.length > 0);
+    if (!list.length) return;
+    if (!playback.active){
+      playback.savedPaused = state.paused;
+      playback.savedShowPendulum = state.showPendulum;
+    }
+    playback.active = true;
+    state.paused = true;
+    state.showPendulum = false;
+    initPlaybackTracks();
+    updatePlaybackUI();
+  }
+
+  function stopPlayback(){
+    if (!playback.active) return;
+    playback.active = false;
+    playback.tracks.clear();
+    state.paused = playback.savedPaused;
+    state.showPendulum = playback.savedShowPendulum;
+    $('pauseBtn').textContent = state.paused ? '再開' : '一時停止';
+    $('pauseBtn').classList.toggle('active', state.paused);
+    $('pendulumBtn').textContent = state.showPendulum ? '振り子 ON' : '振り子 OFF';
+    $('pendulumBtn').classList.toggle('active', state.showPendulum);
+    updatePlaybackUI();
+  }
+
+  function updatePlaybackUI(){
+    $('playToggleBtn').textContent = playback.active ? '再生停止' : '再生開始';
+    $('playToggleBtn').classList.toggle('active', playback.active);
+    $('playbackStatus').classList.toggle('hide', !playback.active);
+  }
+
+  function updatePlayback(dt){
+    if (!playback.active) return;
+    const list = allTrails().filter(s => s.points && s.points.length > 0);
+    if (!list.length){ stopPlayback(); return; }
+    const scaledDt = dt * playback.speed;
+    let activeVisibleCount = 0;
+
+    for (const seg of list){
+      let tr = playback.tracks.get(seg.id);
+      if (!tr){
+        tr = { phase: 'hidden', progress: 0, duration: randRange(0.5, 2.0), effect: pickEffect(), diagAngle: pickDiagAngle() };
+        playback.tracks.set(seg.id, tr);
+      }
+      tr.progress += scaledDt / Math.max(0.1, tr.duration);
+      if (tr.progress >= 1){
+        tr.progress = 0;
+        if (tr.phase === 'hidden'){
+          tr.phase = 'entering';
+          tr.duration = randRange(1.2, 2.5);
+          tr.effect = pickEffect();
+          tr.diagAngle = pickDiagAngle();
+        } else if (tr.phase === 'entering'){
+          tr.phase = 'visible';
+          tr.duration = randRange(1.8, 4.5);
+        } else if (tr.phase === 'visible'){
+          tr.phase = 'exiting';
+          tr.duration = randRange(1.2, 2.5);
+          tr.effect = pickEffect();
+          tr.diagAngle = pickDiagAngle();
+        } else {
+          tr.phase = 'hidden';
+          tr.duration = randRange(0.3, 2.5);
+        }
+      }
+      if (tr.phase !== 'hidden') activeVisibleCount++;
+    }
+
+    // 画面が空のまま続かないように1本を即座に出現させる
+    if (activeVisibleCount === 0 && list.length > 0){
+      const pick = list[(Math.random() * list.length) | 0];
+      const tr = playback.tracks.get(pick.id);
+      if (tr){
+        tr.phase = 'entering';
+        tr.progress = 0;
+        tr.duration = randRange(1.2, 2.2);
+        tr.effect = pickEffect();
+        tr.diagAngle = pickDiagAngle();
+      }
+    }
+  }
+
+  function easeInOut(t){
+    const x = Math.max(0, Math.min(1, t));
+    return x * x * (3 - 2 * x);
+  }
+  function computePlaybackAlpha(tr, pt, idx, total, bbox){
+    if (!tr || tr.phase === 'hidden') return 0;
+    if (tr.phase === 'visible') return 0.9;
+    const p = Math.max(0, Math.min(1, tr.progress));
+    const entering = tr.phase === 'entering';
+    let a = 1;
+    if (tr.effect === 'fade-all'){
+      a = entering ? easeInOut(p) : (1 - easeInOut(p));
+    } else if (tr.effect === 'fade-top'){
+      const span = Math.max(1, bbox.maxY - bbox.minY);
+      const u = (pt.y - bbox.minY) / span;
+      const soft = 0.25;
+      const f = p * (1 + soft);
+      const w = Math.max(0, Math.min(1, (f - u) / soft));
+      a = entering ? w : (1 - w);
+    } else if (tr.effect === 'fade-bottom'){
+      const span = Math.max(1, bbox.maxY - bbox.minY);
+      const u = (bbox.maxY - pt.y) / span;
+      const soft = 0.25;
+      const f = p * (1 + soft);
+      const w = Math.max(0, Math.min(1, (f - u) / soft));
+      a = entering ? w : (1 - w);
+    } else if (tr.effect === 'fade-diag'){
+      const ca = Math.cos(tr.diagAngle), sa = Math.sin(tr.diagAngle);
+      const proj = pt.x * ca + pt.y * sa;
+      const span = Math.max(1, bbox.maxProj - bbox.minProj);
+      const u = (proj - bbox.minProj) / span;
+      const soft = 0.25;
+      const f = p * (1 + soft);
+      const w = Math.max(0, Math.min(1, (f - u) / soft));
+      a = entering ? w : (1 - w);
+    } else if (tr.effect === 'blink'){
+      const flicker = Math.sin(p * Math.PI * 11) > -0.15 ? 1 : 0.12;
+      if (entering){
+        a = Math.min(1, p * flicker + p * p * 0.55);
+      } else {
+        const q = 1 - p;
+        a = Math.min(1, q * flicker + q * q * 0.35);
+      }
+    } else if (tr.effect === 'order'){
+      const u = idx / Math.max(1, total - 1);
+      if (entering){
+        const soft = 0.08;
+        const f = p * (1 + soft);
+        a = u > f ? 0 : Math.max(0, Math.min(1, (f - u) / soft));
+      } else {
+        const soft = 0.28;
+        const f = p * (1 + soft);
+        a = Math.max(0, Math.min(1, 1 - (f - u) / soft));
+      }
+    }
+    return Math.max(0, Math.min(1, a)) * 0.9;
+  }
+
+  function drawTrail(segments){
+    if (!state.trails && !playback.active) return;
+    const fallbackC = getColor(state.color2, state.t);
+    const now = performance.now();
+    for (const seg of segments){
+      if (!seg || !seg.points || !seg.points.length) continue;
+      if (!playback.active && seg.visible === false) continue;
+
+      let playTrack = null;
+      if (playback.active){
+        playTrack = playback.tracks.get(seg.id);
+        if (!playTrack || playTrack.phase === 'hidden') continue;
+      }
+
+      const width = seg.width ?? state.trailWidth;
+      const dot = seg.dot ?? state.trailDot;
+
+      // ローカル座標から現在の画面座標へ変換しつつ 0.5px 以内で重複排除
+      const pts = [];
+      let minY = Infinity, maxY = -Infinity, minProj = Infinity, maxProj = -Infinity;
+      const diagCos = playTrack ? Math.cos(playTrack.diagAngle) : 1;
+      const diagSin = playTrack ? Math.sin(playTrack.diagAngle) : 0;
+
+      for (const q of seg.points){
+        const wp = (q.lx !== undefined) ? localToWorld(seg, q.lx, q.ly) : { x: q.x, y: q.y };
+        const prev = pts[pts.length - 1];
+        if (prev && Math.hypot(wp.x - prev.x, wp.y - prev.y) < 0.5) continue;
+        const item = { x: wp.x, y: wp.y, time: q.time || now, color: q.color || fallbackC };
+        pts.push(item);
+        if (wp.y < minY) minY = wp.y;
+        if (wp.y > maxY) maxY = wp.y;
+        if (playTrack){
+          const pr = wp.x * diagCos + wp.y * diagSin;
+          if (pr < minProj) minProj = pr;
+          if (pr > maxProj) maxProj = pr;
+        }
+      }
+      if (!pts.length) continue;
+      const bbox = { minY, maxY, minProj, maxProj };
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // --- 巡る地点から Catmull–Rom 曲線を構築（滑らかな連続曲線） ---
+      const dense = [];
+      for (let i = 0; i < pts.length - 1; i++){
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const c1x = p1.x + (p2.x - p0.x) / 6;
+        const c1y = p1.y + (p2.y - p0.y) / 6;
+        const c2x = p2.x - (p3.x - p1.x) / 6;
+        const c2y = p2.y - (p3.y - p1.y) / 6;
+        const chord = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const n = Math.max(2, Math.ceil(chord / 8));
+        for (let j = 0; j < n; j++){
+          const f = j / n, u = 1 - f;
+          const x = u * u * u * p1.x + 3 * u * u * f * c1x + 3 * u * f * f * c2x + f * f * f * p2.x;
+          const y = u * u * u * p1.y + 3 * u * u * f * c1y + 3 * u * f * f * c2y + f * f * f * p2.y;
+          dense.push({
+            x, y,
+            time: p1.time + (p2.time - p1.time) * f,
+            color: (j + 1) / n < 0.5 ? p1.color : (p2.color || p1.color),
+          });
+        }
+      }
+      const lastPt = pts[pts.length - 1];
+      dense.push({ x: lastPt.x, y: lastPt.y, time: lastPt.time, color: lastPt.color });
+      if (dense.length < 2){ ctx.restore(); continue; }
+
+      const runs = [];
+      let run = null;
+      const useDecay = !playback.active && state.trailDecay && !seg.frozen;
+      for (let i = 1; i < dense.length; i++){
+        const p = dense[i - 1], q = dense[i];
+        let alpha;
+        if (playback.active){
+          alpha = computePlaybackAlpha(playTrack, q, i, dense.length, bbox);
+        } else if (useDecay){
+          const age = now - q.time;
+          alpha = Math.max(0, 1 - age / (state.trailFade * 1000));
+        } else {
+          alpha = 0.85;
+        }
+        if (alpha <= 0.005){
+          if (run){ runs.push(run); run = null; }
+          continue;
+        }
+        const c = q.color || fallbackC;
+        const key = `${c.r},${c.g},${c.b}|${(Math.round(alpha * 12) / 12).toFixed(2)}`;
+        if (!run || run.key !== key){
+          if (run) runs.push(run);
+          run = { key, c, alpha, segment: [p, q] };
+        } else {
+          run.segment.push(q);
+        }
+      }
+      if (run) runs.push(run);
+      for (let i = 0; i < runs.length; i++){
+        const rSeg = runs[i].segment;
+        ctx.strokeStyle = colorWithAlpha(runs[i].c, runs[i].alpha);
+        ctx.lineWidth = width;
+        ctx.shadowColor = colorWithAlpha(runs[i].c, 0.9);
+        ctx.shadowBlur = width * 4;
+        ctx.beginPath();
+        ctx.moveTo(rSeg[0].x, rSeg[0].y);
+        for (let j = 1; j < rSeg.length; j++){
+          ctx.lineTo(rSeg[j].x, rSeg[j].y);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      // 曲線の間の隙間を小さな丸い点で埋める
+      for (let i = 0; i < pts.length; i++){
+        const p = pts[i];
+        let alpha;
+        if (playback.active){
+          alpha = computePlaybackAlpha(playTrack, p, i, pts.length, bbox);
+        } else if (useDecay){
+          const age = now - p.time;
+          alpha = Math.max(0, 1 - age / (state.trailFade * 1000));
+        } else {
+          alpha = 0.85;
+        }
+        if (alpha <= 0.005) continue;
+        ctx.fillStyle = colorWithAlpha(p.color || fallbackC, alpha);
+        ctx.shadowColor = colorWithAlpha(p.color || fallbackC, 0.9);
+        ctx.shadowBlur = dot * 1.2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, dot / 2, 0, Math.PI*2); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+      ctx.restore();
+    }
+  }
+
+  // ---- 描画 ----
+  const bgCanvas = document.createElement('canvas');
+  const bgCtx = bgCanvas.getContext('2d');
+  function applyBgCanvasSize(){
+    bgCanvas.width = W * DPR; bgCanvas.height = H * DPR;
+    bgCtx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  applyBgCanvasSize();
+
+  function drawBackground(){
+    const preset = currentPreset();
+    const a = getPresetAngleRad();
+    const cx = W * bgState.center.x, cy = H * bgState.center.y;
+
+    const corners = [{x:0,y:0},{x:W,y:0},{x:0,y:H},{x:W,y:H}];
+    const sin = Math.sin(a), cos = Math.cos(a);
+    let maxParallel = 0, maxPerp = 0, maxDist = 0;
+    for (const c of corners){
+      const vx = c.x - cx, vy = c.y - cy;
+      const dPar = Math.abs(vx * cos + vy * sin);
+      const dPerp = Math.abs(vx * -sin + vy * cos);
+      const dAll = Math.hypot(vx, vy);
+      maxParallel = Math.max(maxParallel, dPar);
+      maxPerp = Math.max(maxPerp, dPerp);
+      maxDist = Math.max(maxDist, dAll);
+    }
+    const R = Math.max(W, H);
+
+    if (preset.type === 'solid'){
+      bgCtx.fillStyle = rgbCss(preset.stops[0]);
+      bgCtx.fillRect(0, 0, W, H);
+    } else if (preset.type === 'linear'){
+      const off = Math.max(maxParallel + 80, R * 0.55);
+      const dx = Math.cos(a) * off, dy = Math.sin(a) * off;
+      const g = bgCtx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+      for (const s of preset.stops) g.addColorStop(s.pos, rgbCss(s));
+      bgCtx.fillStyle = g;
+      bgCtx.fillRect(0, 0, W, H);
+    } else if (preset.type === 'radial'){
+      const g = bgCtx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(maxDist + 40, R * 0.75));
+      for (const s of preset.stops) g.addColorStop(s.pos, rgbCss(s));
+      bgCtx.fillStyle = g;
+      bgCtx.fillRect(0, 0, W, H);
+    } else if (preset.type === 'sine'){
+      const span = Math.max(maxDist + 60, maxPerp + 60);
+      const maxD = maxParallel + 60;
+      const step = 6;
+      const c = bgState.curve;
+      bgCtx.save();
+      bgCtx.translate(cx, cy);
+      bgCtx.rotate(a);
+      for (let d = -maxD; d <= maxD; d += step){
+        const offset = c.amplitude * Math.sin(c.frequency * (d / span) * 2 * Math.PI + c.phase);
+        let t = ((d + offset) / maxD + 1) / 2;
+        t = Math.max(0, Math.min(1, (t - 0.5) / c.softness + 0.5));
+        bgCtx.fillStyle = rgbCss(sampleStops(preset.stops, t));
+        bgCtx.fillRect(d - step / 2, -span, step, span * 2);
+      }
+      bgCtx.restore();
+    } else if (preset.type === 'parabola'){
+      const rot = bgState.curve.axis === 'y' ? Math.PI / 2 : 0;
+      const span = maxDist + 60;
+      const maxD = maxDist + 60;
+      const step = 5;
+      const c = bgState.curve;
+      bgCtx.save();
+      bgCtx.translate(cx, cy);
+      bgCtx.rotate(rot);
+      for (let d = -maxD; d <= maxD; d += step){
+        const eff = (Math.abs(d) / maxD) * (1 + c.curvature * Math.pow(Math.abs(d) / maxD, 2));
+        const t = Math.max(0, Math.min(1, eff));
+        bgCtx.fillStyle = rgbCss(sampleStops(preset.stops, t));
+        bgCtx.fillRect(d - step / 2, -span, step, span * 2);
+      }
+      bgCtx.restore();
+    } else if (preset.type === 'hyperbola'){
+      const span = maxDist + 60;
+      const maxD = maxParallel + 60;
+      const step = 5;
+      const c = bgState.curve;
+      bgCtx.save();
+      bgCtx.translate(cx, cy);
+      bgCtx.rotate(a);
+      for (let d = -maxD; d <= maxD; d += step){
+        const r = Math.abs(d) / (c.scale * c.sharpness);
+        const t = Math.max(0, Math.min(1, 1 - r * r));
+        bgCtx.fillStyle = rgbCss(sampleStops(preset.stops, t));
+        bgCtx.fillRect(d - step / 2, -span, step, span * 2);
+      }
+      bgCtx.restore();
+    } else if (preset.type === 'ellipse'){
+      const c = bgState.curve;
+      const rx = c.rx * Math.min(W, H);
+      const ry = c.ry * Math.min(W, H);
+      const rot = c.rotation * Math.PI / 180;
+      const edgeColor = preset.stops[preset.stops.length - 1];
+      bgCtx.fillStyle = rgbCss(edgeColor);
+      bgCtx.fillRect(0, 0, W, H);
+      bgCtx.save();
+      bgCtx.translate(cx, cy);
+      bgCtx.rotate(rot);
+      bgCtx.scale(rx, ry);
+      const g = bgCtx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (const s of preset.stops) g.addColorStop(s.pos, rgbCss(s));
+      bgCtx.fillStyle = g;
+      bgCtx.fillRect(-1, -1, 2, 2);
+      bgCtx.restore();
+    }
+
+    if (bgState.noiseEnabled && bgState.noise > 0){
+      bgCtx.save();
+      bgCtx.globalAlpha = bgState.noise;
+      bgCtx.fillStyle = noisePattern;
+      bgCtx.fillRect(0, 0, W, H);
+      bgCtx.restore();
+    }
+  }
+
+  function drawGrid(){
+    if (!state.showGrid) return;
+    ctx.strokeStyle = 'rgba(120,160,200,0.05)';
+    ctx.lineWidth = 1;
+    const g = 48;
+    for (let x = 0; x < W; x += g){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+    for (let y = 0; y < H; y += g){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  }
+
+  function draw(){
+    if (bgDirty){
+      applyBgCanvasSize();
+      drawBackground();
+      bgDirty = false;
+    }
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+    drawGrid();
+    const {p,x1,y1,x2,y2} = bobs();
+    const t = state.t;
+
+    const c1 = getColor(state.color1, t);
+    const c2 = getColor(state.color2, t);
+
+    drawTrail(state.trail2);
+    drawTrail([state.trailNew]);
+
+    if (state.showPendulum){
+      ctx.strokeStyle = 'rgba(219,230,242,0.55)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+
+      if (hoveringPivot || draggingPivot){
+        ctx.strokeStyle = 'rgba(255,209,102,0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(p.x,p.y,13,0,Math.PI*2); ctx.stroke();
+      }
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath(); ctx.arc(p.x,p.y,6,0,Math.PI*2); ctx.fill();
+
+      const r1 = 10 + state.m1*4, r2 = 10 + state.m2*4;
+      ctx.fillStyle = colorWithAlpha(c1, 1);
+      ctx.beginPath(); ctx.arc(x1,y1,r1,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = colorWithAlpha(c2, 1);
+      ctx.beginPath(); ctx.arc(x2,y2,r2,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x1,y1,r1,0,Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x2,y2,r2,0,Math.PI*2); ctx.stroke();
+
+      // 重力方向インジケーター（画面右上）
+      drawGravityIndicator();
+    }
+  }
+  function drawGravityIndicator(){
+    const panelOpen = !$('studioPanel').classList.contains('hide');
+    const cx = panelOpen ? Math.max(390, W - 340 - 48) : (W - 44);
+    const cy = 44, r = 24;
+    const gRad = state.gravityAngle * Math.PI / 180;
+    const gx = Math.sin(gRad), gy = Math.cos(gRad);
+    const active = state.gravity > 0;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15,20,28,0.68)';
+    ctx.strokeStyle = 'rgba(120,160,200,0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // 矢印
+    const len = active ? 13 : 6;
+    const ex = cx + gx * len, ey = cy + gy * len;
+    const sx = cx - gx * (len * 0.45), sy = cy - gy * (len * 0.45);
+    ctx.strokeStyle = active ? '#5ee0c5' : 'rgba(143,163,184,0.45)';
+    ctx.fillStyle = active ? '#5ee0c5' : 'rgba(143,163,184,0.45)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+
+    if (active){
+      const head = 6;
+      const ang = Math.atan2(gy, gx);
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - head * Math.cos(ang - 0.55), ey - head * Math.sin(ang - 0.55));
+      ctx.lineTo(ex - head * Math.cos(ang + 0.55), ey - head * Math.sin(ang + 0.55));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.fillStyle = 'rgba(219,230,242,0.78)';
+    ctx.font = '10px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(active ? `G ${normalizeAngleDeg(state.gravityAngle)}°` : 'G 0', cx, cy + r + 13);
+    ctx.restore();
+  }
+  function drawGraph(){
+    const w = graph.width, h = graph.height;
+    gctx.fillStyle = '#0d131b'; gctx.fillRect(0,0,w,h);
+    const hist = state.energyHist;
+    if (hist.length < 2) return;
+    const min = Math.min(...hist), max = Math.max(...hist);
+    const range = (max - min) || 1;
+    gctx.strokeStyle = '#5ee0c5'; gctx.lineWidth = 2; gctx.beginPath();
+    hist.forEach((v,i) => {
+      const x = (i / (hist.length - 1)) * w;
+      const y = h - 4 - ((v - min) / range) * (h - 8);
+      i === 0 ? gctx.moveTo(x,y) : gctx.lineTo(x,y);
+    });
+    gctx.stroke();
+  }
+
+  // ---- カオス的プリセット用：高エネルギー時に減衰を可変 ----
+  function applyChaosModulation(){
+    if (!state.chaosMode) return;
+    const E = energy();
+    state.maxE = Math.max(state.maxE, E);
+    if (state.maxE > 0 && E > 0.55 * state.maxE){
+      const mod = 0.35 + 0.45 * Math.abs(Math.sin(state.t * 2.5 + 0.7 * Math.sin(state.t * 5.3)));
+      state.damping = mod;
+    } else {
+      state.damping = 0.0;
+    }
+    sliders.damping.el.value = state.damping;
+    sliders.damping.num.value = state.damping;
+  }
+
+  // ---- 軌跡管理・作品保存・再生 UI ----
+  let selectedTrailId = null;
+  let clipboardTrail = null;
+
+  // 編集用色セレクトを初期化
+  const editColorSel = $('editTrailColor');
+  PALETTES.forEach(p => {
+    const o = document.createElement('option');
+    o.value = p.name; o.textContent = p.name;
+    editColorSel.appendChild(o);
+  });
+
+  // パネル開閉・タブ切替
+  $('studioHideBtn').addEventListener('click', () => {
+    $('studioPanel').classList.add('hide');
+    $('studioToggle').classList.remove('hide');
+  });
+  $('studioToggle').addEventListener('click', () => {
+    $('studioPanel').classList.remove('hide');
+    $('studioToggle').classList.add('hide');
+  });
+  function switchStudioTab(tab){
+    const isTrails = tab === 'trails';
+    $('tabTrails').classList.toggle('active', isTrails);
+    $('tabWorks').classList.toggle('active', !isTrails);
+    $('paneTrails').classList.toggle('hide', !isTrails);
+    $('paneWorks').classList.toggle('hide', isTrails);
+    if (isTrails) renderTrailList();
+    else renderWorkList();
+  }
+  $('tabTrails').addEventListener('click', () => switchStudioTab('trails'));
+  $('tabWorks').addEventListener('click', () => switchStudioTab('works'));
+
+  function findTrailById(id){
+    if (!id) return null;
+    if (state.trailNew && state.trailNew.id === id) return state.trailNew;
+    return state.trail2.find(s => s.id === id) || null;
+  }
+
+  function cloneTrailData(seg, renameSuffix){
+    const copyPts = seg.points.map(pt => ({
+      lx: pt.lx, ly: pt.ly, t: pt.t, time: performance.now(),
+      color: pt.color ? { ...pt.color } : getColor(seg.colorName || state.color2, pt.t || 0)
+    }));
+    return newTrail({
+      name: renameSuffix ? `${seg.name}${renameSuffix}` : seg.name,
+      visible: true,
+      frozen: true,
+      pivotX: seg.pivotX,
+      pivotY: seg.pivotY,
+      gravityAngle: seg.gravityAngle,
+      width: seg.width,
+      dot: seg.dot,
+      colorName: seg.colorName,
+      points: copyPts
+    });
+  }
+
+  function copyTrail(id){
+    const seg = findTrailById(id);
+    if (!seg || !seg.points.length) return;
+    clipboardTrail = {
+      name: seg.name,
+      pivotX: seg.pivotX,
+      pivotY: seg.pivotY,
+      gravityAngle: seg.gravityAngle,
+      width: seg.width,
+      dot: seg.dot,
+      colorName: seg.colorName,
+      points: seg.points.map(pt => ({ lx: pt.lx, ly: pt.ly, t: pt.t, color: pt.color ? { ...pt.color } : null }))
+    };
+    $('pasteTrailBtn').disabled = false;
+    $('pasteTrailBtn').textContent = 'ペースト';
+  }
+
+  function pasteTrail(){
+    if (!clipboardTrail) return;
+    const pasted = cloneTrailData(clipboardTrail, ' コピー');
+    state.trail2.push(pasted);
+    selectedTrailId = pasted.id;
+    renderTrailList();
+    if (playback.active) initPlaybackTracks();
+  }
+
+  function deleteTrail(id){
+    if (state.trailNew && state.trailNew.id === id){
+      state.trailNew = newTrail();
+    } else {
+      state.trail2 = state.trail2.filter(s => s.id !== id);
+    }
+    if (selectedTrailId === id) selectedTrailId = null;
+    renderTrailList();
+    if (playback.active) initPlaybackTracks();
+  }
+
+  function renderTrailList(preserveEditor = false){
+    const wrap = $('trailList');
+    const prevScroll = wrap.scrollTop;
+    const list = allTrails();
+    if (selectedTrailId && !findTrailById(selectedTrailId)) selectedTrailId = null;
+
+    if (!list.length){
+      wrap.innerHTML = '<div class="emptyMsg">軌跡がありません。振り子を動かして軌跡を作成してください。</div>';
+      $('trailEditor').classList.add('hide');
+      return;
+    }
+
+    wrap.innerHTML = '';
+    for (const seg of list){
+      const isCurrent = (seg === state.trailNew);
+      const item = document.createElement('div');
+      item.className = 'trailItem'
+        + (seg.id === selectedTrailId ? ' selected' : '')
+        + (seg.visible === false ? ' dimmed' : '');
+
+      const sw = document.createElement('span');
+      sw.className = 'trailSwatch';
+      const swCol = getColor(seg.colorName || state.color2, 0.5);
+      sw.style.background = rgbCss(swCol);
+
+      const meta = document.createElement('div');
+      meta.className = 'trailMeta';
+      const title = document.createElement('div');
+      title.className = 'trailName';
+      title.textContent = seg.name + (isCurrent ? ' [描画中]' : (seg.frozen ? ' [固定]' : ''));
+      const sub = document.createElement('div');
+      sub.className = 'trailSub';
+      sub.textContent = `${seg.points.length}点 | 中心(${Math.round(seg.pivotX)}%,${Math.round(seg.pivotY)}%) | 重力${Math.round(seg.gravityAngle)}° | 幅${seg.width}`;
+      meta.appendChild(title);
+      meta.appendChild(sub);
+
+      const btns = document.createElement('div');
+      btns.className = 'itemBtns';
+
+      const visBtn = document.createElement('button');
+      visBtn.type = 'button';
+      visBtn.textContent = seg.visible === false ? '非表示' : '表示';
+      visBtn.title = '表示/非表示を切替';
+      visBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        seg.visible = (seg.visible === false);
+        renderTrailList();
+      });
+
+      const cpBtn = document.createElement('button');
+      cpBtn.type = 'button';
+      cpBtn.textContent = 'コピー';
+      cpBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        copyTrail(seg.id);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'danger';
+      delBtn.textContent = '削除';
+      delBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        deleteTrail(seg.id);
+      });
+
+      btns.appendChild(visBtn);
+      btns.appendChild(cpBtn);
+      btns.appendChild(delBtn);
+
+      item.appendChild(sw);
+      item.appendChild(meta);
+      item.appendChild(btns);
+      item.addEventListener('click', () => {
+        selectedTrailId = seg.id;
+        renderTrailList();
+      });
+      wrap.appendChild(item);
+    }
+    wrap.scrollTop = prevScroll;
+
+    if (!preserveEditor) syncTrailEditor();
+  }
+
+  function syncTrailEditor(){
+    const seg = findTrailById(selectedTrailId);
+    const box = $('trailEditor');
+    if (!seg){
+      box.classList.add('hide');
+      return;
+    }
+    box.classList.remove('hide');
+    $('editTrailTitle').textContent = `編集: ${seg.name}`;
+    $('editTrailCount').textContent = `${seg.points.length}点`;
+    $('editTrailName').value = seg.name;
+    $('editTrailColor').value = seg.colorName || state.color2;
+    $('editPivotX').value = seg.pivotX; $('editPivotXNum').value = seg.pivotX;
+    $('editPivotY').value = seg.pivotY; $('editPivotYNum').value = seg.pivotY;
+    $('editGravAngle').value = seg.gravityAngle; $('editGravAngleNum').value = seg.gravityAngle;
+    $('editWidth').value = seg.width; $('editWidthNum').value = seg.width;
+    $('editDot').value = seg.dot; $('editDotNum').value = seg.dot;
+    $('editToggleVisBtn').textContent = seg.visible === false ? '表示にする' : '非表示にする';
+  }
+
+  function mutateSelectedTrail(fn, refreshList = false){
+    const seg = findTrailById(selectedTrailId);
+    if (!seg) return;
+    seg.frozen = true; // 編集した軌跡は減衰で消えないよう保護
+    fn(seg);
+    if (refreshList) renderTrailList();
+  }
+
+  $('editTrailName').addEventListener('input', e => {
+    mutateSelectedTrail(seg => { seg.name = e.target.value || '軌跡'; }, false);
+    $('editTrailTitle').textContent = `編集: ${e.target.value || '軌跡'}`;
+    // リスト表示名を更新
+    renderTrailList();
+  });
+  $('editTrailColor').addEventListener('change', e => {
+    mutateSelectedTrail(seg => {
+      seg.colorName = e.target.value;
+      recolorTrail(seg);
+    }, true);
+  });
+
+  function wireTrailEditorSlider(rangeId, numId, applyFn){
+    const r = $(rangeId), n = $(numId);
+    r.addEventListener('input', () => {
+      const v = parseFloat(r.value);
+      n.value = v;
+      mutateSelectedTrail(seg => applyFn(seg, v), false);
+    });
+    r.addEventListener('change', () => renderTrailList());
+    n.addEventListener('change', () => {
+      let v = parseFloat(n.value);
+      if (isNaN(v)) v = parseFloat(r.value);
+      v = Math.max(parseFloat(r.min), Math.min(parseFloat(r.max), v));
+      r.value = v; n.value = v;
+      mutateSelectedTrail(seg => applyFn(seg, v), true);
+    });
+  }
+  wireTrailEditorSlider('editPivotX', 'editPivotXNum', (seg, v) => { seg.pivotX = v; });
+  wireTrailEditorSlider('editPivotY', 'editPivotYNum', (seg, v) => { seg.pivotY = v; });
+  wireTrailEditorSlider('editGravAngle', 'editGravAngleNum', (seg, v) => { seg.gravityAngle = v; });
+  wireTrailEditorSlider('editWidth', 'editWidthNum', (seg, v) => { seg.width = v; });
+  wireTrailEditorSlider('editDot', 'editDotNum', (seg, v) => { seg.dot = v; });
+
+  $('editCopyBtn').addEventListener('click', () => copyTrail(selectedTrailId));
+  $('editToggleVisBtn').addEventListener('click', () => {
+    mutateSelectedTrail(seg => { seg.visible = (seg.visible === false); }, true);
+  });
+  $('editDeleteBtn').addEventListener('click', () => deleteTrail(selectedTrailId));
+
+  $('commitTrailBtn').addEventListener('click', () => {
+    if (!state.trailNew || !state.trailNew.points.length) return;
+    state.trailNew.frozen = true;
+    state.trail2.push(state.trailNew);
+    selectedTrailId = state.trailNew.id;
+    state.trailNew = newTrail();
+    renderTrailList();
+  });
+  $('pasteTrailBtn').addEventListener('click', pasteTrail);
+  $('clearAllTrailsBtn').addEventListener('click', () => {
+    if (playback.active) stopPlayback();
+    state.trail2 = [];
+    state.trailNew = newTrail();
+    selectedTrailId = null;
+    renderTrailList();
+  });
+
+  // ---- 作品の保存・読み込み ----
+  function readSavedWorks(){
+    try {
+      const raw = localStorage.getItem(STORAGE_WORKS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch(_){ return []; }
+  }
+  function writeSavedWorks(works){
+    try {
+      localStorage.setItem(STORAGE_WORKS_KEY, JSON.stringify(works));
+      return true;
+    } catch(err){
+      alert('保存容量の上限を超えました。不要な作品を削除するか、JSON書出をご利用ください。');
+      return false;
+    }
+  }
+  function buildWorkSnapshot(name){
+    const trails = allTrails()
+      .filter(s => s.points && s.points.length >= 2)
+      .map(s => ({
+        id: s.id,
+        name: s.name,
+        visible: s.visible !== false,
+        pivotX: s.pivotX,
+        pivotY: s.pivotY,
+        gravityAngle: s.gravityAngle,
+        width: s.width,
+        dot: s.dot,
+        colorName: s.colorName,
+        points: s.points.map(pt => ({
+          lx: Math.round(pt.lx * 100) / 100,
+          ly: Math.round(pt.ly * 100) / 100,
+          t: Math.round((pt.t || 0) * 1000) / 1000
+        }))
+      }));
+    return {
+      id: 'work_' + Date.now().toString(36),
+      name: name || `作品 ${new Date().toLocaleTimeString('ja-JP')}`,
+      savedAt: new Date().toISOString(),
+      showGrid: state.showGrid,
+      bgState: JSON.parse(JSON.stringify(bgState)),
+      trails
+    };
+  }
+
+  function loadWork(work, autoPlay = false){
+    if (!work || !Array.isArray(work.trails)) return;
+    if (playback.active) stopPlayback();
+
+    if (work.bgState){
+      const b = work.bgState;
+      if (b.presetId) applyBgPreset(b.presetId);
+      if (b.angle !== undefined) bgState.angle = b.angle;
+      if (b.center) bgState.center = { x: b.center.x, y: b.center.y };
+      if (b.noise !== undefined) bgState.noise = b.noise;
+      if (b.noiseEnabled !== undefined){
+        bgState.noiseEnabled = b.noiseEnabled;
+        $('noiseBtn').textContent = bgState.noiseEnabled ? 'ON' : 'OFF';
+        $('noiseBtn').classList.toggle('active', bgState.noiseEnabled);
+      }
+      if (b.curve) bgState.curve = { ...bgState.curve, ...b.curve };
+      refreshBgUI();
+      markBgDirty();
+    }
+    if (work.showGrid !== undefined){
+      state.showGrid = !!work.showGrid;
+      $('gridBtn').textContent = state.showGrid ? '格子 ON' : '格子 OFF';
+      $('gridBtn').classList.toggle('active', state.showGrid);
+    }
+
+    const now = performance.now();
+    state.trail2 = work.trails.map(t => {
+      const seg = newTrail({
+        id: t.id || makeTrailId(),
+        name: t.name || '軌跡',
+        visible: t.visible !== false,
+        frozen: true,
+        pivotX: t.pivotX ?? 50,
+        pivotY: t.pivotY ?? 50,
+        gravityAngle: t.gravityAngle ?? 0,
+        width: t.width ?? 3,
+        dot: t.dot ?? 6,
+        colorName: t.colorName || state.color2,
+        points: (t.points || []).map((pt, i) => ({
+          lx: pt.lx, ly: pt.ly,
+          t: pt.t !== undefined ? pt.t : i * 0.05,
+          time: now,
+          color: getColor(t.colorName || state.color2, pt.t !== undefined ? pt.t : i * 0.05)
+        }))
+      });
+      return seg;
+    });
+    state.trailNew = newTrail();
+    selectedTrailId = state.trail2[0]?.id || null;
+    $('workNameInput').value = work.name || '';
+    renderTrailList();
+
+    if (autoPlay){
+      startPlayback();
+    } else {
+      // 読み込み直後は鑑賞しやすいように一時停止
+      state.paused = true;
+      $('pauseBtn').textContent = '再開';
+      $('pauseBtn').classList.add('active');
+    }
+  }
+
+  function renderWorkList(){
+    const wrap = $('workList');
+    const works = readSavedWorks();
+    if (!works.length){
+      wrap.innerHTML = '<div class="emptyMsg">保存された作品はまだありません。</div>';
+      return;
+    }
+    wrap.innerHTML = '';
+    for (const w of works){
+      const item = document.createElement('div');
+      item.className = 'workItem';
+
+      const meta = document.createElement('div');
+      meta.className = 'workMeta';
+      const title = document.createElement('div');
+      title.className = 'workName';
+      title.textContent = w.name;
+      const dtStr = w.savedAt ? new Date(w.savedAt).toLocaleString('ja-JP', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+      const sub = document.createElement('div');
+      sub.className = 'workSub';
+      sub.textContent = `軌跡 ${w.trails?.length || 0}本 | ${dtStr}`;
+      meta.appendChild(title);
+      meta.appendChild(sub);
+
+      const btns = document.createElement('div');
+      btns.className = 'itemBtns';
+
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.textContent = '読込';
+      loadBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        loadWork(w, false);
+      });
+
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.textContent = '再生';
+      playBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        loadWork(w, true);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'danger';
+      delBtn.textContent = '削除';
+      delBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const next = readSavedWorks().filter(x => x.id !== w.id);
+        writeSavedWorks(next);
+        renderWorkList();
+      });
+
+      btns.appendChild(loadBtn);
+      btns.appendChild(playBtn);
+      btns.appendChild(delBtn);
+
+      item.appendChild(meta);
+      item.appendChild(btns);
+      item.addEventListener('click', () => loadWork(w, false));
+      wrap.appendChild(item);
+    }
+  }
+
+  $('saveWorkBtn').addEventListener('click', () => {
+    const snap = buildWorkSnapshot($('workNameInput').value.trim());
+    if (!snap.trails.length){
+      alert('保存する軌跡がありません。先に軌跡を描いてください。');
+      return;
+    }
+    const works = readSavedWorks();
+    const existIdx = works.findIndex(w => w.name === snap.name);
+    if (existIdx >= 0) works[existIdx] = snap;
+    else works.unshift(snap);
+    if (writeSavedWorks(works)){
+      $('workNameInput').value = snap.name;
+      renderWorkList();
+    }
+  });
+
+  $('exportWorkBtn').addEventListener('click', () => {
+    const snap = buildWorkSnapshot($('workNameInput').value.trim() || 'double-pendulum-art');
+    if (!snap.trails.length){
+      alert('書き出す軌跡がありません。');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (snap.name.replace(/[\\/:*?"<>|]/g, '_') || 'artwork') + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  $('importWorkBtn').addEventListener('click', () => $('importWorkFile').click());
+  $('importWorkFile').addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!parsed || !Array.isArray(parsed.trails)) throw new Error('invalid');
+        loadWork(parsed, false);
+        // ローカル一覧にも追加するか確認せず、すぐ保存できるよう名前欄にセット
+        $('workNameInput').value = parsed.name || file.name.replace(/\.json$/i, '');
+      } catch(_){
+        alert('作品JSONファイルの読み込みに失敗しました。');
+      }
+      e.target.value = '';
+    };
+    reader.readAsText(file);
+  });
+
+  // 再生コントロール
+  $('playToggleBtn').addEventListener('click', () => {
+    if (playback.active) stopPlayback();
+    else {
+      if (!allTrails().length){
+        alert('再生する軌跡がありません。作品を読み込むか軌跡を作成してください。');
+        return;
+      }
+      startPlayback();
+    }
+  });
+  $('playReshuffleBtn').addEventListener('click', () => {
+    if (!allTrails().length) return;
+    if (!playback.active) startPlayback();
+    else initPlaybackTracks();
+  });
+
+  $('playSpeed').value = playback.speed;
+  $('playSpeedNum').value = playback.speed;
+  $('playSpeed').addEventListener('input', e => {
+    const v = parseFloat(e.target.value);
+    playback.speed = v;
+    $('playSpeedNum').value = v;
+    persistSpeed(v);
+  });
+  $('playSpeedNum').addEventListener('change', e => {
+    let v = parseFloat(e.target.value);
+    if (isNaN(v)) v = playback.speed;
+    v = Math.max(0.2, Math.min(4.0, Math.round(v * 100) / 100));
+    playback.speed = v;
+    $('playSpeed').value = v;
+    $('playSpeedNum').value = v;
+    persistSpeed(v);
+  });
+  $('playEffectMode').addEventListener('change', e => {
+    playback.effectMode = e.target.value;
+    if (playback.active){
+      for (const tr of playback.tracks.values()){
+        tr.effect = pickEffect();
+      }
+    }
+  });
+
+  // ---- ループ ----
+  let last = performance.now(), acc = 0;
+  function frame(now){
+    const dt = Math.min((now - last)/1000, 0.05);
+    last = now;
+    if (playback.active){
+      updatePlayback(dt);
+    } else if (!state.paused){
+      applyChaosModulation();
+      acc += dt;
+      while (acc >= FIXED){
+        step(FIXED);
+        acc -= FIXED;
+      }
+      updateTrails(dt);
+      const _bo = bobs();
+      pushTrailPoint(_bo.x2, _bo.y2);
+
+      state.energyHist.push(energy());
+      if (state.energyHist.length > 120) state.energyHist.shift();
+
+      // 描画中の点数表示を約0.5秒ごとに緩やかに更新
+      trailListDirtyTimer += dt;
+      if (trailListDirtyTimer >= 0.5){
+        trailListDirtyTimer = 0;
+        if (!$('paneTrails').classList.contains('hide') && !$('studioPanel').classList.contains('hide')){
+          const editorHasFocus = $('trailEditor').contains(document.activeElement);
+          renderTrailList(editorHasFocus);
+        }
+      }
+    }
+
+    $('time').textContent = 't = ' + state.t.toFixed(2) + ' s';
+    $('energy').textContent = 'E = ' + energy().toFixed(2);
+    draw();
+    drawGraph();
+    requestAnimationFrame(frame);
+  }
+  syncSliders();
+  renderTrailList();
+  renderWorkList();
+  updatePlaybackUI();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
