@@ -13,20 +13,13 @@
   html,body{height:100%; overflow:hidden; background:var(--bg); font-family:"Segoe UI", "Hiragino Sans", Meiryo, sans-serif; color:var(--txt);}
   canvas#sim{position:fixed; inset:0; display:block; cursor:crosshair; touch-action:none;}
   #ui{
-    position:fixed; top:14px; left:14px; width:340px; max-height:calc(100vh - 28px);
+    position:fixed; top:14px; left:14px; width:340px; max-height:calc(100vh - 118px);
     overflow:auto; padding:14px 14px 16px; border-radius:14px; z-index:16;
     background:var(--panel); border:1px solid var(--line);
     backdrop-filter:blur(10px); box-shadow:0 12px 40px rgba(0,0,0,.45);
   }
   .uiHeader{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;}
   #ui h1{font-size:15px; letter-spacing:.06em; color:var(--accent); margin-bottom:0;}
-  #uiToggle{
-    position:fixed; top:14px; left:14px; z-index:20;
-    padding:7px 11px; font-size:11px; border-radius:10px;
-    background:var(--panel); border:1px solid var(--line); color:var(--accent);
-    backdrop-filter:blur(10px); box-shadow:0 8px 24px rgba(0,0,0,.35);
-    width:auto; flex:none;
-  }
   .row{display:flex; align-items:center; gap:6px; margin:6px 0;}
   .row label{font-size:11px; color:var(--dim); width:78px; flex-shrink:0;}
   input[type=range]{flex:1; accent-color:var(--accent); height:18px; min-width:0;}
@@ -95,18 +88,23 @@
   .gravBtns button{padding:4px 0; font-size:11px; flex:1 1 0; min-width:0;}
   .pivotCtrl{display:flex; justify-content:flex-end; margin:-2px 0 6px;}
   /* 右側スタジオパネル（軌跡管理・作品・再生） */
-  #studioToggle{
-    position:fixed; top:14px; right:14px; z-index:20;
-    padding:7px 11px; font-size:11px; border-radius:10px;
-    background:var(--panel); border:1px solid var(--line); color:var(--accent);
-    backdrop-filter:blur(10px); box-shadow:0 8px 24px rgba(0,0,0,.35);
-    width:auto; flex:none;
-  }
   #studioPanel{
-    position:fixed; top:14px; right:14px; width:340px; max-height:calc(100vh - 28px);
+    position:fixed; top:14px; right:14px; width:340px; max-height:calc(100vh - 118px);
     overflow:auto; padding:12px 14px 16px; border-radius:14px; z-index:15;
     background:var(--panel); border:1px solid var(--line);
     backdrop-filter:blur(10px); box-shadow:0 12px 40px rgba(0,0,0,.45);
+  }
+  /* 折りたたみ済みパネルの展開ボタン群（下部バーの上側に配置してヘッダーと重ならないようにする） */
+  #dockToggles{
+    position:fixed; bottom:64px; left:50%; transform:translateX(-50%); z-index:20;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    pointer-events:none; max-width:calc(100vw - 24px);
+  }
+  #dockToggles button{
+    pointer-events:auto; padding:6px 12px; font-size:11px; border-radius:10px;
+    background:var(--panel); border:1px solid var(--line); color:var(--accent);
+    backdrop-filter:blur(10px); box-shadow:0 8px 24px rgba(0,0,0,.38);
+    width:auto; flex:none; white-space:nowrap;
   }
   .studioHeader{display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;}
   .studioTabs{display:flex; gap:4px; flex:1;}
@@ -170,10 +168,32 @@
   #viewBar button#modeToggleBtn{
     font-weight:600;
   }
+  /* 左下の独立・常時表示 一時停止/再開ボタン */
+  #pauseBtn{
+    position:fixed; bottom:14px; left:14px; z-index:21;
+    min-width:112px; padding:11px 18px; font-size:13px; font-weight:700;
+    letter-spacing:.04em; border-radius:12px;
+    background:var(--panel); color:var(--txt); border:1px solid rgba(94,224,197,.45);
+    backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(0,0,0,.45);
+    width:auto; flex:none; white-space:nowrap;
+  }
+  #pauseBtn:hover{background:#203042; border-color:var(--accent);}
+  #pauseBtn.active{
+    background:rgba(23,53,45,.92); border-color:var(--accent); color:var(--accent);
+    box-shadow:0 0 0 1px rgba(94,224,197,.35), 0 10px 28px rgba(0,0,0,.45);
+  }
   @media (max-width:760px){
     #ui, #studioPanel{
       width:calc(100vw - 28px);
-      max-height:calc(100vh - 86px);
+      max-height:calc(100vh - 124px);
+    }
+    #pauseBtn{
+      bottom:64px; left:14px;
+      min-width:96px; padding:9px 14px; font-size:13px;
+    }
+    #dockToggles{
+      left:auto; right:14px; transform:none; bottom:66px;
+      justify-content:flex-end; max-width:calc(100vw - 130px);
     }
     /* スマホでの入力時自動ズームを防止 */
     input[type=number], input[type=text], select, .textInput{
@@ -185,7 +205,6 @@
 <body>
 <canvas id="sim"></canvas>
 
-<button id="uiToggle" class="hide" type="button">メインパネル</button>
 <div id="ui">
   <div class="uiHeader">
     <h1>2D 振り子ネットワーク</h1>
@@ -226,7 +245,6 @@
   <div class="row"><label>軌跡点径</label><input id="trailDot" type="range" min="2" max="16" step="1" value="6"><input id="trailDotNum" type="number" min="2" max="16" step="1" value="6"></div>
 
   <div class="btnrow">
-    <button id="pauseBtn">一時停止</button>
     <button id="resetBtn">リセット</button>
     <button id="trailBtn" class="active">軌跡 ON</button>
     <button id="trailDecayBtn">減衰 OFF</button>
@@ -289,7 +307,6 @@
   </div>
 </div>
 
-<button id="studioToggle" class="hide" type="button">管理・再生パネル</button>
 <div id="studioPanel">
   <div class="studioHeader">
     <div class="studioTabs">
@@ -369,6 +386,13 @@
       再生中は各軌跡がランダムに表示・非表示・同時表示を繰り返し、フェード・点滅・順序描画で演出します。再生速度は自動保存されます。
     </div>
   </div>
+</div>
+
+<button type="button" id="pauseBtn" title="シミュレーションの一時停止／再開">一時停止</button>
+
+<div id="dockToggles" aria-label="折りたたみパネルを開く">
+  <button id="uiToggle" class="hide" type="button">メインパネル</button>
+  <button id="studioToggle" class="hide" type="button">管理・再生パネル</button>
 </div>
 
 <div id="viewBar" aria-label="表示サイズ・操作モード">
