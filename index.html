@@ -14,11 +14,19 @@
   canvas#sim{position:fixed; inset:0; display:block; cursor:crosshair; touch-action:none;}
   #ui{
     position:fixed; top:14px; left:14px; width:340px; max-height:calc(100vh - 28px);
-    overflow:auto; padding:14px 14px 16px; border-radius:14px;
+    overflow:auto; padding:14px 14px 16px; border-radius:14px; z-index:16;
     background:var(--panel); border:1px solid var(--line);
     backdrop-filter:blur(10px); box-shadow:0 12px 40px rgba(0,0,0,.45);
   }
-  #ui h1{font-size:15px; letter-spacing:.06em; color:var(--accent); margin-bottom:8px;}
+  .uiHeader{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;}
+  #ui h1{font-size:15px; letter-spacing:.06em; color:var(--accent); margin-bottom:0;}
+  #uiToggle{
+    position:fixed; top:14px; left:14px; z-index:20;
+    padding:7px 11px; font-size:11px; border-radius:10px;
+    background:var(--panel); border:1px solid var(--line); color:var(--accent);
+    backdrop-filter:blur(10px); box-shadow:0 8px 24px rgba(0,0,0,.35);
+    width:auto; flex:none;
+  }
   .row{display:flex; align-items:center; gap:6px; margin:6px 0;}
   .row label{font-size:11px; color:var(--dim); width:78px; flex-shrink:0;}
   input[type=range]{flex:1; accent-color:var(--accent); height:18px; min-width:0;}
@@ -146,8 +154,12 @@
 <body>
 <canvas id="sim"></canvas>
 
+<button id="uiToggle" class="hide" type="button">メインパネル</button>
 <div id="ui">
-  <h1>2D 振り子ネットワーク</h1>
+  <div class="uiHeader">
+    <h1>2D 振り子ネットワーク</h1>
+    <button type="button" id="uiHideBtn" class="studioClose" title="パネルを折りたたむ">×</button>
+  </div>
 
   <div id="stats">
     <span id="time">t = 0.00 s</span>
@@ -186,7 +198,7 @@
     <button id="pauseBtn">一時停止</button>
     <button id="resetBtn">リセット</button>
     <button id="trailBtn" class="active">軌跡 ON</button>
-    <button id="trailDecayBtn" class="active">減衰 ON</button>
+    <button id="trailDecayBtn">減衰 OFF</button>
   </div>
   <div class="btnrow">
     <button id="pendulumBtn" class="active">振り子 ON</button>
@@ -505,7 +517,7 @@
   function makeTrailId(){ return 'tr_' + Date.now().toString(36) + '_' + (trailSeq++); }
   const state = {
     theta1: 2.15, theta2: 0.95, omega1: 0, omega2: 0,
-    t: 0, paused: false, trails: true, trailDecay: true, showPendulum: true, showGrid: true,
+    t: 0, paused: false, trails: true, trailDecay: false, showPendulum: true, showGrid: true,
     gravity: 600, gravityAngle: 0, damping: 0.05,
     pivotX: 50, pivotY: 50,
     L1: 220, L2: 220, m1: 2.2, m2: 2.2,
@@ -1784,15 +1796,31 @@
     editColorSel.appendChild(o);
   });
 
-  // パネル開閉・タブ切替
-  $('studioHideBtn').addEventListener('click', () => {
-    $('studioPanel').classList.add('hide');
-    $('studioToggle').classList.remove('hide');
-  });
-  $('studioToggle').addEventListener('click', () => {
-    $('studioPanel').classList.remove('hide');
-    $('studioToggle').classList.add('hide');
-  });
+  // パネル開閉・タブ切替（狭い画面では左右パネルが重ならないよう自動切替）
+  function isNarrowScreen(){ return window.innerWidth <= 760; }
+  function setMainPanelVisible(show){
+    $('ui').classList.toggle('hide', !show);
+    $('uiToggle').classList.toggle('hide', show);
+    if (show && isNarrowScreen()){
+      $('studioPanel').classList.add('hide');
+      $('studioToggle').classList.remove('hide');
+    }
+  }
+  function setStudioPanelVisible(show){
+    $('studioPanel').classList.toggle('hide', !show);
+    $('studioToggle').classList.toggle('hide', show);
+    if (show && isNarrowScreen()){
+      $('ui').classList.add('hide');
+      $('uiToggle').classList.remove('hide');
+    }
+  }
+  $('uiHideBtn').addEventListener('click', () => setMainPanelVisible(false));
+  $('uiToggle').addEventListener('click', () => setMainPanelVisible(true));
+  $('studioHideBtn').addEventListener('click', () => setStudioPanelVisible(false));
+  $('studioToggle').addEventListener('click', () => setStudioPanelVisible(true));
+  if (isNarrowScreen()){
+    setStudioPanelVisible(false);
+  }
   function switchStudioTab(tab){
     const isTrails = tab === 'trails';
     $('tabTrails').classList.toggle('active', isTrails);
